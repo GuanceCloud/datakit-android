@@ -1,6 +1,9 @@
 package com.ft.sdk.internal.anr.historical;
 
 import com.ft.sdk.garble.bean.CollectType;
+import com.ft.sdk.internal.RUMCustomKeys;
+import com.ft.sdk.internal.issue.FTIssueFieldEnricher;
+import java.util.Collections;
 import com.ft.sdk.garble.db.InsertResult;
 import com.ft.sdk.garble.utils.Constants;
 
@@ -113,7 +116,9 @@ public class HistoricalAnrReporterTest {
                         assertEquals("blocked", stack);
                         assertEquals(20_000_000_000L, occurredAtNs);
                         assertEquals("unknown", state.toString());
-                        fields.put("provider_field", "historical-anr");
+                        new FTIssueFieldEnricher(null).mergeAdditionalFields(
+                                Collections.singletonMap("provider_field", "historical-anr"),
+                                tags, fields, Collections.emptySet());
                     }
                 });
         ProcessExitRecord exit = new ProcessExitRecord(
@@ -128,6 +133,9 @@ public class HistoricalAnrReporterTest {
 
         assertTrue(called[0]);
         assertEquals("historical-anr", sink.fields.get("provider_field"));
+        assertEquals(Collections.singleton("provider_field"), RUMCustomKeys.parse(
+                new RUMCustomKeys(sink.tags, sink.fields).serialize(
+                        sink.tags, sink.fields, Collections.emptySet(), Collections.emptySet())));
     }
 
     @Test

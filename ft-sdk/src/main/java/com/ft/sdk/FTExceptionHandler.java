@@ -12,6 +12,7 @@ import com.ft.sdk.garble.threadpool.RunnerCompleteCallBack;
 import com.ft.sdk.garble.utils.Constants;
 import com.ft.sdk.garble.utils.LogUtils;
 import com.ft.sdk.garble.utils.Utils;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -325,7 +326,7 @@ public class FTExceptionHandler implements Thread.UncaughtExceptionHandler {
     private void uploadNativeCrash(File item, AppState state, boolean isPreCrash, RunnerCompleteCallBack callBack) throws IOException {
         String crashString = Utils.readFile(item.getAbsolutePath(), Charset.defaultCharset());
         long crashTime = item.lastModified() * 1000000L;
-        HashMap<String, Object> property = new HashMap<>();
+        HashMap<String, Object> property = RUMCustomKeys.newMap();
         property.put(IS_PRE_CRASH, isPreCrash);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R
                 && config.isEnableTrackAppANR()

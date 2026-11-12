@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 
 import com.ft.sdk.garble.utils.Constants;
 import com.ft.sdk.garble.utils.LogUtils;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import java.net.Proxy;
 import java.util.Arrays;
@@ -382,6 +383,11 @@ public class FTSDKConfig {
      * or user-defined variable parameters added via {@link FTSDKConfig#addGlobalContext(String, String)}
      */
     private final HashMap<String, Object> globalContext = new HashMap<>();
+    java.util.Set<String> userGlobalContextKeys;
+
+    void captureUserGlobalContextKeys() {
+        userGlobalContextKeys = RUMCustomKeys.userKeys(globalContext);
+    }
 
     private final HashMap<String, String> pkgInfo = new HashMap<>();
 

@@ -8,6 +8,7 @@ import com.ft.sdk.garble.bean.ErrorSource;
 import com.ft.sdk.garble.bean.ErrorType;
 import com.ft.sdk.garble.db.InsertResult;
 import com.ft.sdk.garble.utils.Constants;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import java.util.HashMap;
 
@@ -71,7 +72,7 @@ final class DefaultHistoricalAnrReporter implements HistoricalAnrReporter {
         tags.put(Constants.KEY_RUM_VIEW_NAME, context.getViewName());
         tags.put("process_name", exit.getProcessName());
 
-        HashMap<String, Object> fields = new HashMap<>();
+        HashMap<String, Object> fields = RUMCustomKeys.newMap();
         fields.put(Constants.KEY_RUM_ERROR_MESSAGE, "android_anr");
         fields.put(Constants.KEY_RUM_ERROR_STACK, stack);
         fields.put("historical", true);
