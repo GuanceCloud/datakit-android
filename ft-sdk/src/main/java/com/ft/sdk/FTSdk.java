@@ -383,7 +383,7 @@ public class FTSdk {
 
             HashMap<String, Object> hashMap = new HashMap<>();
             hashMap.put(Constants.KEY_DEVICE_UUID, uuid);
-            FTTrackInner.getInstance().appendGlobalContext(hashMap);
+            FTTrackInner.getInstance().appendInternalGlobalContext(hashMap);
         }
     }
 
@@ -401,6 +401,7 @@ public class FTSdk {
      * @param config base SDK configuration whose global context will be enriched
      */
     private void appendGlobalContext(FTSDKConfig config) {
+        config.captureUserGlobalContextKeys();
         HashMap<String, Object> hashMap = config.getGlobalContext();
         hashMap.put(Constants.KEY_APP_VERSION_NAME, Utils.getAppVersionName());
         hashMap.put(Constants.KEY_SDK_NAME, Constants.SDK_NAME);

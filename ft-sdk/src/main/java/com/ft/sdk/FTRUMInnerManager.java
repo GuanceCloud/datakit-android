@@ -33,6 +33,7 @@ import com.ft.sdk.internal.anr.historical.FileHistoricalRumContextStore;
 import com.ft.sdk.internal.anr.historical.ProcessRunIdentity;
 import com.ft.sdk.internal.issue.FTIssueFieldEnricher;
 import com.ft.sdk.internal.metrics.InteractionToNextViewMetric;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import org.json.JSONException;
 
@@ -260,7 +261,7 @@ public class FTRUMInnerManager {
 
                         String viewName = viewBean.getViewName();
                         String viewReferrer = viewBean.getViewReferrer();
-                        HashMap<String, Object> property = viewBean.getProperty();
+                        HashMap<String, Object> property = RUMCustomKeys.copy(viewBean.getProperty());
                         long loadTime = -1;
 
                         viewBean = newSessionView(viewName, viewReferrer, loadTime);
@@ -556,7 +557,7 @@ public class FTRUMInnerManager {
         activeAction.setStartTimeNanoForDuration(interactionTime);
         activeAction.setHasReplay(viewContext.hasReplay);
         if (property != null) {
-            activeAction.getProperty().putAll(property);
+            RUMCustomKeys.putUserProperties(activeAction.getProperty(), property);
         }
         activeAction.setCollectType(checkSessionWillCollect(activeAction.getSessionId()));
         initAction(activeAction, true);
@@ -619,7 +620,7 @@ public class FTRUMInnerManager {
             activeAction = actionBean;
             actionBean.setHasReplay(viewContext.hasReplay);
             if (property != null) {
-                actionBean.getProperty().putAll(property);
+                RUMCustomKeys.putUserProperties(actionBean.getProperty(), property);
             }
             actionBean.setTags(FTRUMConfigManager.get().getRUMPublicDynamicTags());
             actionBean.setCollectType(checkSessionWillCollect(actionBean.getSessionId()));
@@ -710,7 +711,7 @@ public class FTRUMInnerManager {
         ResourceBean bean = onCreateResource(resourceId);
         LogUtils.d(TAG, "startResource:" + resourceId);
         if (property != null) {
-            bean.property.putAll(property);
+            RUMCustomKeys.putUserProperties(bean.property, property);
         }
         NetworkStateBean networkState = FTNetworkListener.get().getNetworkStateBean();
         bean.networkAvailable = networkState.isNetworkAvailable();
@@ -774,7 +775,7 @@ public class FTRUMInnerManager {
         ResourceBean bean = resourceBeanMap.get(resourceId);
         if (bean != null) {
             if (property != null) {
-                bean.property.putAll(property);
+                RUMCustomKeys.putUserProperties(bean.property, property);
             }
             final String actionId = bean.actionId;
             final String viewId = bean.viewId;
@@ -1009,7 +1010,7 @@ public class FTRUMInnerManager {
         }
         checkActionClose();
         if (property != null) {
-            activeViewBean.getProperty().putAll(property);
+            RUMCustomKeys.putUserProperties(activeViewBean.getProperty(), property);
         }
         FTMonitorManager.get().attachMonitorData(activeViewBean);
         activeViewBean.setTags(FTRUMConfigManager.get().getRUMPublicDynamicTags());
@@ -1076,7 +1077,7 @@ public class FTRUMInnerManager {
             newView.setProcessStartMs(processIdentity.getProcessStartMs());
         }
         if (property != null) {
-            newView.getProperty().putAll(property);
+            RUMCustomKeys.putUserProperties(newView.getProperty(), property);
         }
         newView.setTags(FTRUMConfigManager.get().getRUMPublicDynamicTags());
         newView.setCollectType(checkSessionWillCollect(newView.getSessionId()));
@@ -1319,13 +1320,13 @@ public class FTRUMInnerManager {
                 }
             }
             final HashMap<String, Object> tags = FTRUMConfigManager.get().getRUMPublicDynamicTags();
-            final HashMap<String, Object> fields = new HashMap<>();
+            final HashMap<String, Object> fields = RUMCustomKeys.newMap();
             tags.put(Constants.KEY_RUM_ERROR_TYPE, errorType);
             tags.put(Constants.KEY_RUM_ERROR_SOURCE, ErrorSource.LOGGER.toString());
             tags.put(Constants.KEY_RUM_ERROR_SITUATION, state.toString());
 
             if (property != null) {
-                fields.putAll(property);
+                RUMCustomKeys.putUserProperties(fields, property);
             }
 
             fields.put(Constants.KEY_RUM_ERROR_MESSAGE, message);
@@ -1417,12 +1418,12 @@ public class FTRUMInnerManager {
             checkSessionRefresh(true);
             CollectType type = checkSessionWillCollect(sessionId);
             HashMap<String, Object> tags = FTRUMConfigManager.get().getRUMPublicDynamicTags();
-            HashMap<String, Object> fields = new HashMap<>();
+            HashMap<String, Object> fields = RUMCustomKeys.newMap();
             fields.put(Constants.KEY_RUM_LONG_TASK_DURATION, duration);
             fields.put(Constants.KEY_RUM_LONG_TASK_STACK, log);
 
             if (property != null) {
-                fields.putAll(property);
+                RUMCustomKeys.putUserProperties(fields, property);
             }
 
             attachRUMRelative(tags, fields, true);
@@ -1558,7 +1559,7 @@ public class FTRUMInnerManager {
             tags.put(Constants.KEY_RUM_VIEW_REFERRER, viewReferrer);
             tags.put(Constants.KEY_RUM_SESSION_ID, sessionId);
 
-            HashMap<String, Object> fields = new HashMap<>(bean.property);
+            HashMap<String, Object> fields = RUMCustomKeys.copy(bean.property);
             fields.put(Constants.KEY_RUM_SESSION_START_REASON, bean.sessionStartReason);
             fields.put(Constants.KEY_RUM_APP_STATE,
                     appStateHistory().during(bean.appStateStartTime, bean.resourceLoad));
@@ -1853,7 +1854,7 @@ public class FTRUMInnerManager {
         }
 
         if (params.property != null) {
-            bean.property.putAll(params.property);
+            RUMCustomKeys.putUserProperties(bean.property, params.property);
         }
 
         if (FTTraceConfigManager.get().isEnableLinkRUMData()) {
@@ -2247,7 +2248,7 @@ public class FTRUMInnerManager {
         tags.put(Constants.KEY_RUM_ACTION_TYPE, bean.getActionType());
         tags.put(Constants.KEY_RUM_SESSION_ID, bean.getSessionId());
 
-        HashMap<String, Object> fields = new HashMap<>(bean.getProperty());
+        HashMap<String, Object> fields = RUMCustomKeys.copy(bean.getProperty());
         fields.put(Constants.KEY_RUM_SESSION_START_REASON, bean.getSessionStartReason());
         fields.put(Constants.KEY_RUM_ACTION_LONG_TASK_COUNT, bean.getLongTaskCount());
         fields.put(Constants.KEY_RUM_ACTION_RESOURCE_COUNT, bean.getResourceCount());
@@ -2325,7 +2326,7 @@ public class FTRUMInnerManager {
         tags.put(Constants.KEY_RUM_VIEW_REFERRER, bean.getViewReferrer());
         tags.put(Constants.KEY_RUM_VIEW_ID, bean.getId());
 
-        HashMap<String, Object> fields = new HashMap<>(bean.getProperty());
+        HashMap<String, Object> fields = RUMCustomKeys.copy(bean.getProperty());
         fields.put(Constants.KEY_RUM_SESSION_START_REASON, bean.getSessionStartReason());
         fields.put(Constants.KEY_RUM_APP_STATE, viewAppState(bean, Utils.getCurrentNanoTime()));
         if (bean.isHasReplay()) {

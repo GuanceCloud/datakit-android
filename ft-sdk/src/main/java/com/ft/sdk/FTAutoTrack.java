@@ -24,6 +24,7 @@ import com.ft.sdk.garble.utils.LogUtils;
 import com.ft.sdk.garble.utils.PackageUtils;
 import com.ft.sdk.garble.utils.TBSWebViewUtils;
 import com.ft.sdk.garble.utils.Utils;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -484,7 +485,7 @@ public class FTAutoTrack {
 
             if (action != null) {
                 FTRUMInnerManager.get().startAction(action.getActionName(), Constants.EVENT_NAME_CLICK,
-                        mergeProperties(heatMapProperties, action.getProperty()));
+                        mergeActionProperties(heatMapProperties, action.getProperty()));
             }
 
         } else {
@@ -512,9 +513,16 @@ public class FTAutoTrack {
             }
 
             LogUtils.showAlias("clickView:" + vtp + ",extra:" + extra);
-            FTRUMInnerManager.get().startAction(vtp, Constants.EVENT_NAME_CLICK, heatMapProperties);
+            FTRUMInnerManager.get().startAction(vtp, Constants.EVENT_NAME_CLICK, RUMCustomKeys.copy(heatMapProperties));
 
         }
+    }
+
+    private static HashMap<String, Object> mergeActionProperties(HashMap<String, Object> system,
+                                                                HashMap<String, Object> user) {
+        HashMap<String, Object> result = RUMCustomKeys.copy(system);
+        RUMCustomKeys.putUserProperties(result, user);
+        return result;
     }
 
     private static HashMap<String, Object> mergeProperties(HashMap<String, Object> first,
@@ -567,11 +575,8 @@ public class FTAutoTrack {
                     : ActionSourceType.LAUNCH_HOT, null));
 
             if (action != null) {
-                HashMap<String, Object> actionProperty = action.getProperty();
+                HashMap<String, Object> actionProperty = RUMCustomKeys.userProperties(action.getProperty());
                 if (isCold) {
-                    if (actionProperty == null) {
-                        actionProperty = new HashMap<>();
-                    }
                     addLaunchType(actionProperty, appLaunchType);
 
                     // Handle preApplicationInit
@@ -609,7 +614,7 @@ public class FTAutoTrack {
 
             // Check if any map is not null
             if (isCold || preApplicationInit != null || applicationInit != null || firstFrameInit != null) {
-                actionProperty = new HashMap<>();
+                actionProperty = RUMCustomKeys.newMap();
                 if (isCold) {
                     addLaunchType(actionProperty, appLaunchType);
                 }

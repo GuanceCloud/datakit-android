@@ -7,6 +7,7 @@ import androidx.annotation.Nullable;
 
 import com.ft.sdk.garble.utils.Constants;
 import com.ft.sdk.garble.utils.Utils;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import java.util.HashMap;
 
@@ -125,6 +126,11 @@ public class FTRUMConfig {
      * Set global tag
      */
     private final HashMap<String, Object> globalContext = new HashMap<>();
+    java.util.Set<String> userGlobalContextKeys;
+
+    void captureUserGlobalContextKeys() {
+        userGlobalContextKeys = RUMCustomKeys.userKeys(globalContext);
+    }
 
 
     /**

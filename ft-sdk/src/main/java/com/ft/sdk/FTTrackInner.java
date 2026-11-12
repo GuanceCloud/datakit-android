@@ -28,6 +28,7 @@ import com.ft.sdk.garble.utils.HashMapUtils;
 import com.ft.sdk.garble.utils.LogUtils;
 import com.ft.sdk.garble.utils.Utils;
 import com.ft.sdk.internal.anr.historical.HistoricalAnrDataId;
+import com.ft.sdk.internal.RUMCustomKeys;
 
 import org.json.JSONObject;
 
@@ -201,6 +202,11 @@ public class FTTrackInner {
      *
      * @param globalContext
      */
+    void appendInternalGlobalContext(HashMap<String, Object> globalContext) {
+        dataHelper.appendInternalGlobalContext(globalContext);
+        SessionReplayBridge.appendRumLinkKeys(globalContext);
+    }
+
     void appendGlobalContext(HashMap<String, Object> globalContext) {
         dataHelper.appendGlobalContext(globalContext);
         SessionReplayBridge.appendRumLinkKeys(globalContext);
@@ -359,13 +365,14 @@ public class FTTrackInner {
                                        final String measurement, final HashMap<String, Object> tags,
                                        final HashMap<String, Object> fields, RunnerCompleteCallBack callBack,
                                        final String visitorId) {
+        final RUMCustomKeys customKeys = new RUMCustomKeys(tags, fields);
         DataProcessThreadPool.get().execute(new Runnable() {
             @Override
             public void run() {
                 boolean outcomeReported = false;
                 try {
                     SyncData recordData = SyncData.getSyncData(dataHelper, dataType,
-                            new LineProtocolBean(measurement, tags, fields, time), dataGenerateTime, visitorId);
+                            new LineProtocolBean(measurement, tags, fields, time, customKeys), dataGenerateTime, visitorId);
                     if (recordData == null) {
                         outcomeReported = true;
                         notifyRUMWriteResult(callBack, false);

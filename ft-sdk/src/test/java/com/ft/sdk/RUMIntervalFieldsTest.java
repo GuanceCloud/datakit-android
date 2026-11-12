@@ -49,11 +49,11 @@ public class RUMIntervalFieldsTest {
         oldDataExecutor = replace(BaseThreadPool.class, DataProcessThreadPool.get(), "executor", dataExecutor);
         SyncDataHelper helper = new SyncDataHelper() {
             @Override public String getBodyContent(String measurement, HashMap<String, Object> eventTags,
-                    HashMap<String, Object> eventFields, long time, DataType type, String uuid, String visitor) {
+                    HashMap<String, Object> eventFields, long time, DataType type, String uuid, String visitor, com.ft.sdk.internal.RUMCustomKeys customKeys) {
                 fields.put(measurement, new HashMap<>(eventFields));
                 tags.put(measurement, new HashMap<>(eventTags));
                 lines.put(measurement, super.getBodyContent(measurement, eventTags, eventFields,
-                        time, type, uuid, visitor));
+                        time, type, uuid, visitor, customKeys));
                 return "";
             }
         };
