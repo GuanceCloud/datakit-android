@@ -61,8 +61,9 @@ final class AppStateHistory {
     /** Intervals are [start, end); zero duration is a point query. */
     synchronized String between(long start, long end) {
         long now = observeClock();
-        if (incomparable || start <= 0 || end < start || end > now + CLOCK_TOLERANCE
-                || start < entries.peekFirst().time) return UNKNOWN;
+        if (incomparable || start <= 0 || end < start || end > now + CLOCK_TOLERANCE) return UNKNOWN;
+        // A missing prefix prevents proving an all-foreground/all-background interval,
+        // but must not hide both states already observed within the requested interval.
         String state = UNKNOWN;
         boolean foreground = false;
         boolean background = false;

@@ -14,13 +14,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", required=True)
-    parser.add_argument("--scenario", choices=("foreground", "background", "after_draw"), required=True)
+    parser.add_argument("--scenario", choices=("foreground", "background", "after_draw", "background_origin"), required=True)
     parser.add_argument("--delay-ms", type=int, default=3000)
     parser.add_argument("--home-at", choices=("home_resumed", "home_created", "router_created"),
                         default="home_resumed", help="Lifecycle event after which Home is sent")
     parser.add_argument("--channel-page", action="store_true", help="Visit a sibling-process UI before Home")
     parser.add_argument("--expect-shared-state", action="store_true",
                         help="Also require shared visibility boundaries (patched SDK only)")
+    parser.add_argument("--verify-upload", action="store_true",
+                        help="Check actual launch fields and a successful upload from this process")
     parser.add_argument("--expected", choices=("foreground", "background", "foreground_and_background"))
     parser.add_argument("--output", type=Path, required=True, help="Output prefix for .log/.json")
     args = parser.parse_args()
@@ -81,6 +83,10 @@ def main():
         run("shell", "log", "-t", "LaunchTypeSample", marker)
         wait_for(marker)
         marker_index = len(lines)
+        if args.scenario == "background_origin":
+            run("shell", "am", "broadcast", "-n", "com.ft/.BackgroundLaunchReceiver",
+                "-a", "com.ft.action.SIMULATE_BACKGROUND_BROADCAST_LAUNCH")
+            wait_for("AppStateMonitor: state:background", start=marker_index)
         run(*(launch + ["--ei", "launch_test_first_frame_delay_ms", str(args.delay_ms),
                         "--ez", "launch_test_channel_page", str(args.channel_page).lower()]))
         trigger = args.home_at.replace("_", " ") if args.scenario == "background" else "home resumed"
@@ -102,7 +108,7 @@ def main():
 
         if args.scenario == "after_draw":
             wait_for("AppStartCounter: coldStart:", start=marker_index)
-        if args.scenario != "foreground":
+        if args.scenario in ("background", "after_draw"):
             if args.scenario == "background" and main_cold_starts():
                 raise RuntimeError("First frame completed before Home; this is not the requested path")
             pause_index = len(lines)
@@ -157,6 +163,50 @@ def main():
             raise RuntimeError("Crash/ANR observed during the scenario")
         if args.expected and result["app_launch_type"] != args.expected:
             raise AssertionError("Expected " + args.expected + ", got " + result["app_launch_type"])
+        if args.verify_upload:
+            # Filter on the device before exporting: never copy the full private log, user
+            # metadata or intake URLs. Duplicate log entries are deduplicated by Action ID.
+            field_command = (
+                "run-as com.ft sh -c 'grep \"action_type=launch_cold\" files/LogInner.log"
+                " | tail -n 12 | grep -Eo \"app_launch_type=\\\"[^\\\"]*\\\"|"
+                "app_state=\\\"[^\\\"]*\\\"|duration=[0-9]+|"
+                "action_id=[a-z0-9]+|[0-9]{19}$\"' || true")
+            status_command = (
+                "logcat -d --pid=" + pid + " -v brief '[FT-SDK]SyncTaskManager:D' '*:S'"
+                " | grep -o 'pkg_id:rum-[0-9]* Sync Success-\\[code:200' || true")
+            upload_deadline = time.monotonic() + 30
+            uploaded = {}
+            statuses = ""
+            while time.monotonic() < upload_deadline:
+                fields = run("shell", field_command)
+                current = {}
+                for line in fields.splitlines():
+                    if "=" in line:
+                        key, value = line.split("=", 1)
+                        current[key] = value.strip('"')
+                    elif re.fullmatch(r"\d{19}", line):
+                        current["timestamp"] = int(line)
+                        if (current.get("duration") == str(result["duration_ns"])
+                                and current.get("app_launch_type") == result["app_launch_type"]):
+                            uploaded[current["action_id"]] = current
+                        current = {}
+                statuses = run("shell", status_command)
+                if uploaded and statuses:
+                    break
+                time.sleep(1)
+            if len(uploaded) != 1 or not statuses:
+                raise RuntimeError("Expected one matching launch payload and HTTP 200 from this process")
+            payload = next(iter(uploaded.values()))
+            if args.scenario in ("background", "background_origin"):
+                if payload.get("app_state") != "foreground_and_background":
+                    raise AssertionError("Actual launch interval lost proven foreground/background: "
+                                         + str(payload.get("app_state")))
+            elif payload.get("app_state") not in ("foreground", "unknown"):
+                raise AssertionError("Foreground launch was changed by post-frame lifecycle: "
+                                     + str(payload.get("app_state")))
+            result["uploaded_launch"] = payload
+            result["upload_http_status"] = 200
+            result["successful_rum_batches"] = len(statuses.splitlines())
         result["status"] = "passed"
     except Exception as error:
         result.update(status="failed", error=str(error))

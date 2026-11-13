@@ -1236,10 +1236,10 @@ public class FTRUMInnerManager {
                 && ErrorType.ANR_ERROR.toString().equals(errorType);
         if (watchdogAnr) {
             ActiveViewBean view = activeView;
-            // Match the RUM background-event policy, independently of the onset state.
+            // Foreground recovery cannot make a background-origin probe eligible.
             // Synthetic fallback Views do not constitute an active page receiving the Error.
-            if ((view == null || view.isClose())
-                    && FTActivityManager.get().getAppState() == AppState.BACKGROUND) {
+            if (state == AppState.BACKGROUND || ((view == null || view.isClose())
+                    && FTActivityManager.get().getAppState() == AppState.BACKGROUND)) {
                 if (callBack != null) {
                     callBack.onComplete();
                 }
@@ -1338,8 +1338,7 @@ public class FTRUMInnerManager {
                 fields.put(Constants.KEY_RUM_FOREGROUND_CRASH_FREE_DURATION, crashFreeDuration.foregroundDuration);
                 fields.put(Constants.KEY_RUM_BACKGROUND_CRASH_FREE_DURATION, crashFreeDuration.backgroundDuration);
             }
-            // Watchdog acceptance follows current View routing; error_situation still
-            // describes the probe's onset, including a background-to-foreground transition.
+            // Accepted watchdog events use current View routing and retain their onset situation.
             attachRUMRelative(tags, fields, true, watchdogAnr ? null : state, watchdogAnr);
             final String issueViewId = HashMapUtils.getString(
                     tags, Constants.KEY_RUM_VIEW_ID);
