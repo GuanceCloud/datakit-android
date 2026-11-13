@@ -5,6 +5,8 @@
 
 4. Complete RUM `custom_keys` per event from SDK/RUM global context, event properties, user extensions and accepted Crash/ANR provider fields. Merge Browser WebView lists with native user fields, deduplicate names and exclude SDK protocol fields and forged lists while preserving existing values, types and final modifier behavior. View/Action source metadata survives SQLite/file cache recovery without a schema change; older cached events keep their existing data without inferred property sources. Concurrent modification during custom-key snapshot collection or property copying degrades to best-effort data without retrying or propagating that exception to the caller.
 
+5. Fixed Activity resume and upload scheduling being blocked by ongoing network requests or retry backoff: isolate the scheduling lock from the upload monitor while preserving first-upload delay selection, manual immediate uploads and duplicate-trigger coalescing.
+
 ---
 # agent 1.7.6
 1. Added percentage sampling APIs for RUM Sessions, Logs, Traces, error Sessions and Replay, with matching remote configuration keys. Fractional percentages and explicit zero are supported; new settings take precedence over deprecated 0–1 APIs, and remote configuration retains priority. Native RUM sampling metadata now reports effective rates as 0–100 percentages, including after remote updates. Pair with `ft-session-replay >= 0.1.9` for the new Replay configuration APIs.
