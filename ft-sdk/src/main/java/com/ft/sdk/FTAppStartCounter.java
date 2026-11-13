@@ -45,6 +45,7 @@ class FTAppStartCounter {
      * Flag indicating whether the first frame has been drawn
      */
     private final AtomicBoolean firstDrawDone = new AtomicBoolean(false);
+    final FTAppStateMonitor appStateMonitor = FTAppStateMonitor.get();
 
     /** Pending candidates, confined to the main thread and released on pause/destroy or completion. */
     private final Map<Activity, FirstDrawDoneListener> firstDrawListeners = new IdentityHashMap<>();
@@ -102,6 +103,7 @@ class FTAppStartCounter {
 
 
     private FTAppStartCounter() {
+        appStateMonitor.setLaunchCounter(this);
     }
 
     private static class SingletonHolder {
@@ -143,6 +145,7 @@ class FTAppStartCounter {
         if (!firstDrawDone.get() && firstActivityPreOnActivityTimeline == 0) {
             LogUtils.d(TAG, "checkFirstActivityPreCreate:" + nanoTimeLine);
             firstActivityPreOnActivityTimeline = nanoTimeLine;
+            appStateMonitor.onFirstActivityObserved();
         }
 
     }
@@ -249,6 +252,7 @@ class FTAppStartCounter {
     void onLegacyActivityCreated() {
         if (!firstDrawDone.get()) {
             legacyActivityObserved = true;
+            appStateMonitor.onFirstActivityObserved();
         }
     }
 
@@ -262,6 +266,8 @@ class FTAppStartCounter {
         if (!firstDrawDone.get() && applicationOnCreateTimeLine == 0) {
             applicationOnCreateTimeLine = nanoTimeLine;
             launchFromBackground = isLaunchFromBackground(application);
+            appStateMonitor.onApplicationCreated(application);
+            if (launchFromBackground) appStateMonitor.onBackgroundOrigin();
             LogUtils.d(TAG, "appOnCreate:" + nanoTimeLine
                     + ",launchFromBackground:" + launchFromBackground);
         }
@@ -277,10 +283,22 @@ class FTAppStartCounter {
             applicationOnCreateCompletedTimeLine = nanoTimeLine;
             LogUtils.d(TAG, "appOnCreateCompleted:" + nanoTimeLine
                     + ",firstActivityPreCreate:" + firstActivityPreOnActivityTimeline);
-            if (firstActivityPreOnActivityTimeline == 0 && !legacyActivityObserved && !foregroundDuringLaunch) {
-                launchFromBackground = true;
-                LogUtils.d(TAG, "launchFromBackground:true,noActivityAfterApplication");
-            }
+            // A normal launcher Activity can arrive in a later main-loop message.
+            // Missing Activity callbacks here are not evidence of a background origin.
+            appStateMonitor.onApplicationReady();
+        }
+    }
+
+    boolean isWaitingForFirstActivity() {
+        return isLaunchStatePending() && firstActivityPreOnActivityTimeline == 0
+                && !legacyActivityObserved && !foregroundDuringLaunch;
+    }
+
+    void onBackgroundBeforeFirstActivity(int importance) {
+        if (isWaitingForFirstActivity()) {
+            launchFromBackground = true;
+            LogUtils.d(TAG, "launchFromBackground:true,backgroundBeforeFirstActivity,importance:"
+                    + importance);
         }
     }
 
@@ -290,6 +308,7 @@ class FTAppStartCounter {
     void onAppForeground() {
         if (!firstDrawDone.get()) {
             foregroundDuringLaunch = true;
+            appStateMonitor.onFirstActivityObserved();
         }
     }
 
@@ -297,6 +316,10 @@ class FTAppStartCounter {
         if (!firstDrawDone.get()) {
             backgroundDuringLaunch = true;
         }
+    }
+
+    boolean isLaunchStatePending() {
+        return !firstDrawDone.get() && !launchFromBackground && !backgroundDuringLaunch;
     }
 
     String getColdStartLaunchType() {

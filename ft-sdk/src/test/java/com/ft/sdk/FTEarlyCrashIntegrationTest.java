@@ -23,6 +23,7 @@ import java.io.PrintWriter;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -284,6 +285,72 @@ public class FTEarlyCrashIntegrationTest {
         scheduler.runNext();
         SyncTaskManager.get().executeSyncPoll();
         assertEquals(10000, scheduler.delays.get(1).longValue());
+    }
+
+    @Test
+    public void automaticAndManualSchedulingDoNotWaitForUploadMonitor() throws Exception {
+        seedPreviousCrash();
+        SyncTaskManager manager = SyncTaskManager.get();
+        CountDownLatch uploadLocked = new CountDownLatch(1);
+        CountDownLatch releaseUpload = new CountDownLatch(1);
+        CountDownLatch scheduled = new CountDownLatch(2);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread upload = new Thread(() -> {
+            synchronized (manager) {
+                uploadLocked.countDown();
+                try {
+                    if (!releaseUpload.await(5, TimeUnit.SECONDS)) {
+                        failure.compareAndSet(null, new AssertionError("upload lock was not released"));
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    failure.compareAndSet(null, error);
+                }
+            }
+        }, "upload-monitor-holder");
+        Thread automatic = new Thread(() -> {
+            try {
+                manager.executeSyncPoll();
+            } catch (Throwable error) {
+                failure.compareAndSet(null, error);
+            } finally {
+                scheduled.countDown();
+            }
+        }, "automatic-schedule-caller");
+        Thread manual = new Thread(() -> {
+            try {
+                manager.executePoll();
+            } catch (Throwable error) {
+                failure.compareAndSet(null, error);
+            } finally {
+                scheduled.countDown();
+            }
+        }, "manual-schedule-caller");
+        upload.start();
+        try {
+            assertTrue("upload must own the monitor", uploadLocked.await(1, TimeUnit.SECONDS));
+            automatic.start();
+            manual.start();
+            assertTrue("scheduling must finish while the upload monitor remains held",
+                    scheduled.await(1, TimeUnit.SECONDS));
+        } finally {
+            releaseUpload.countDown();
+            upload.join(2000);
+            automatic.join(2000);
+            manual.join(2000);
+        }
+        assertFalse(upload.isAlive());
+        assertFalse(automatic.isAlive());
+        assertFalse(manual.isAlive());
+        if (failure.get() != null) throw new AssertionError(failure.get());
+        assertEquals("concurrent triggers must still coalesce", 1, scheduler.delays.size());
+        long firstDelay = scheduler.delays.get(0);
+        assertTrue("whichever trigger wins must retain its first delay", firstDelay == 0 || firstDelay == 2000);
+        scheduler.runNext();
+        assertEquals(0, scheduler.delays.get(1).longValue());
+        scheduler.runNext();
+        manager.executeSyncPoll();
+        assertEquals(10000, scheduler.delays.get(2).longValue());
     }
 
     private void seedPreviousCrash() throws Exception {

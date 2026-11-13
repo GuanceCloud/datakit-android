@@ -42,10 +42,22 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     private final WindowCallbackTracker mDispatcherReceiver = new WindowCallbackTracker();
 
     private static int activityCount = 0;
+
+    public FTActivityLifecycleCallbacks() {
+        FTAppStateMonitor.get().setLaunchCounter(FTAppStartCounter.get());
+        FTAppStartCounter.get().appStateMonitor.setBackgroundListener(mAppRestartCallback::onEnterBackground);
+    }
     private final Handler legacyHandler = new Handler(Looper.getMainLooper());
     private final Map<Activity, Runnable> legacyResumes = new IdentityHashMap<>();
 
     private final FTFragmentLifecycleHelper mFragmentLifecycleHelper = new FTFragmentLifecycleHelper();
+
+    void release() {
+        for (Activity activity : new java.util.ArrayList<>(legacyResumes.keySet())) {
+            cancelLegacyResume(activity);
+        }
+        mAppRestartCallback.release();
+    }
 
     /**
      * {@link Activity} created
@@ -57,6 +69,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityCreated(@NonNull Activity activity, @NonNull Bundle savedInstanceState) {
+        FTAppStartCounter.get().appStateMonitor.onCreated(activity);
         if (Build.VERSION.SDK_INT < 29) {
             mAppRestartCallback.onLegacyCreated(activity);
         }
@@ -81,16 +94,11 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityStarted(@NonNull Activity activity) {
+        FTAppStartCounter.get().appStateMonitor.onStarted(activity);
         if (Build.VERSION.SDK_INT < 29) {
             mAppRestartCallback.onPreStart();
         }
-        activityCount++;
-        if (activityCount > 0) {
-            FTActivityManager.get().appForeground();
-            FTAppStartCounter.get().onAppForeground();
-            // Handle FPS monitoring lifecycle
-            FpsUtils.onAppForeground();
-        }
+        activityCount = FTAppStartCounter.get().appStateMonitor.startedCount();
         mFragmentLifecycleHelper.register(activity);
     }
 
@@ -131,6 +139,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityResumed(@NonNull Activity activity) {
+        FTAppStartCounter.get().appStateMonitor.onResumed(activity);
         if (Build.VERSION.SDK_INT < 29) {
             mAppRestartCallback.onPreResume(activity);
             cancelLegacyResume(activity);
@@ -194,6 +203,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityPaused(@NonNull Activity activity) {
+        FTAppStartCounter.get().appStateMonitor.onPaused(activity);
         cancelLegacyResume(activity);
         FTAppStartCounter.get().cancelFirstFrame(activity);
         //page close data insertion
@@ -223,18 +233,8 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityStopped(@NonNull Activity activity) {
-        activityCount--;
-        if (activityCount == 0 && !activity.isChangingConfigurations()
-                && !hasForegroundSiblingProcess(activity)) {
-            long boundary = FTActivityManager.get().appBackGround();
-            mAppRestartCallback.onEnterBackground();
-            FTAppStartCounter.get().onAppBackground();
-            if (FTRUMConfigManager.get().isRumEnable()) {
-                FTRUMInnerManager.get().onAppBackground(boundary);
-            }
-            // Handle FPS monitoring lifecycle
-            FpsUtils.onAppBackground();
-        }
+        FTAppStartCounter.get().appStateMonitor.onStopped(activity);
+        activityCount = FTAppStartCounter.get().appStateMonitor.startedCount();
         mFragmentLifecycleHelper.unregister(activity);
     }
 
@@ -260,6 +260,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityDestroyed(@NonNull Activity activity) {
+        FTAppStartCounter.get().appStateMonitor.onDestroyed(activity);
         if (Build.VERSION.SDK_INT < 29) {
             cancelLegacyResume(activity);
             mAppRestartCallback.onPostDestroy(activity);
@@ -287,9 +288,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     }
 
     public static boolean isAppInForeground() {
-        if (activityCount > 0) return true;
-        Application application = FTApplication.getApplication();
-        return application != null && hasForegroundSiblingProcess(application);
+        return FTAppStartCounter.get().appStateMonitor.isForeground();
     }
 
     /**

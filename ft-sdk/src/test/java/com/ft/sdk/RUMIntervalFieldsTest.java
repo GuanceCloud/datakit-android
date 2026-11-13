@@ -28,6 +28,7 @@ public class RUMIntervalFieldsTest {
     private Object oldEventExecutor;
     private Object oldDataExecutor;
     private ThreadPoolExecutor eventExecutor;
+    private final List<Runnable> queuedEvents = new ArrayList<>();
     private ThreadPoolExecutor dataExecutor;
     private final Map<String, HashMap<String, Object>> fields = new HashMap<>();
     private final Map<String, HashMap<String, Object>> tags = new HashMap<>();
@@ -298,6 +299,9 @@ public class RUMIntervalFieldsTest {
         rum.setNetState("request", network);
         resource.url = "https://example.com/path";
         resource.resourceStatus = 500;
+        // Completion was background; delayed serialization happens after foreground return.
+        advanceTo(clock.now + 100);
+        history.record("foreground");
         rum.forceRefreshSessionId();
         rum.putRUMResourcePerformance("request");
         assertEquals("foreground_and_background", fields.get("resource").get("app_state"));
@@ -306,6 +310,8 @@ public class RUMIntervalFieldsTest {
         assertEquals(sessionId, tags.get("error").get("session_id"));
         assertEquals("sdk_init", fields.get("error").get("session_start_reason"));
         assertFalse(fields.get("error").containsKey("app_state"));
+        assertFalse(tags.get("error").containsKey("app_state"));
+        assertEquals("background", tags.get("error").get("error_situation"));
         assertTrue(tags.get("error").containsKey("error_situation"));
         assertTrue(lines.get("resource").contains("app_state=\"foreground_and_background\""));
         assertTrue(lines.get("resource").contains("session_start_reason=\"sdk_init\""));
@@ -385,7 +391,29 @@ public class RUMIntervalFieldsTest {
         assertEquals("foreground", rum.viewAppState(view, 300));
     }
 
-    @Test public void queuedActionKeepsItsSessionReasonAndDoesNotAcquireIntervalState() throws Exception {
+    @Test public void completedActionFreezesIntervalBeforeDelayedSerialization() throws Exception {
+        rum.startView("screen");
+        advanceTo(200);
+        history.record("background");
+        advanceTo(300);
+        queuedEvents.clear();
+        rum.addAction("finished", "custom", 200, 100);
+        // View-counter maintenance is queued before the Action write.
+        Runnable write = queuedEvents.get(queuedEvents.size() - 1);
+        advanceTo(400);
+        history.record("foreground");
+        write.run();
+        assertEquals("foreground_and_background", fields.get("action").get("app_state"));
+        assertEquals("foreground", history.at(clock.now));
+
+        ActiveActionBean original = new ActiveActionBean("test", "custom", "session", "view", "screen", "root", false);
+        original.frozenAppState = "foreground_and_background";
+        ActionBean restored = new ActionBean();
+        restored.setFromAttrJsonString(original.convertToActionBean().getAttrJsonString());
+        assertEquals(original.frozenAppState, restored.frozenAppState);
+    }
+
+    @Test public void queuedActionKeepsSessionReasonAndUnknownWhenIntervalWasNotCaptured() throws Exception {
         rum.startView("screen");
         rum.startAction("tap", "click");
         Field activeAction = FTRUMInnerManager.class.getDeclaredField("activeAction");
@@ -399,7 +427,7 @@ public class RUMIntervalFieldsTest {
         insert.invoke(rum, old);
         assertEquals(originalSession, tags.get("action").get("session_id"));
         assertEquals("sdk_init", fields.get("action").get("session_start_reason"));
-        assertFalse(fields.get("action").containsKey("app_state"));
+        assertEquals("unknown", fields.get("action").get("app_state"));
     }
 
     @Test public void queuedAutomaticCrashKeepsEventStateWithoutRewindingCurrentState() throws Exception {
@@ -408,6 +436,38 @@ public class RUMIntervalFieldsTest {
 
     @Test public void historicalCrashDoesNotResetCurrentProcessStateOrCrashFreeCounters() throws Exception {
         assertAutomaticCrashState(true);
+    }
+
+    @Test public void looperLongTaskRequiresEligibleOnsetAndForegroundCompletion() throws Exception {
+        FTUIBlockManager block = FTUIBlockManager.get();
+        FTAppStateMonitor monitor = FTAppStartCounter.get().appStateMonitor;
+        Object oldVisibility = replace(FTAppStateMonitor.class, monitor, "visibility", "foreground");
+        Object oldThreshold = replace(FTUIBlockManager.class, block, "blockDurationNS", 100_000_000L);
+        FTRUMInnerManager singleton = FTRUMInnerManager.get();
+        singleton.initParams(new FTRUMConfig());
+        try {
+            // Reuse the same Printer: each dispatch must take a fresh onset snapshot.
+            for (boolean[] states : new boolean[][]{
+                    {false, false}, {false, true}, {true, false}, {true, true}, {false, true}, {true, true}}) {
+                fields.remove("long_task");
+                if (states[0]) FTActivityManager.get().appForeground();
+                else FTActivityManager.get().appBackGround();
+                replace(FTAppStateMonitor.class, monitor, "visibility", states[0] ? "foreground" : "background");
+                block.printer.println(">>>>> Dispatching to test");
+                // Advance the measured duration without blocking the test main thread.
+                replace(FTUIBlockManager.class, block, "startTime", System.nanoTime() - 700_000_000L);
+                if (states[1]) FTActivityManager.get().appForeground();
+                else FTActivityManager.get().appBackGround();
+                replace(FTAppStateMonitor.class, monitor, "visibility", states[1] ? "foreground" : "background");
+                block.printer.println("<<<<< Finished to test");
+                assertEquals("onset=" + states[0] + ", completion=" + states[1],
+                        states[0] && states[1], fields.containsKey("long_task"));
+            }
+        } finally {
+            singleton.release();
+            replace(FTAppStateMonitor.class, monitor, "visibility", oldVisibility);
+            replace(FTUIBlockManager.class, block, "blockDurationNS", oldThreshold);
+        }
     }
 
     @Test public void backgroundWatchdogIsDroppedEvenWithSyntheticBackgroundView() throws Exception {
@@ -446,7 +506,7 @@ public class RUMIntervalFieldsTest {
         assertFalse(tags.containsKey("error"));
     }
 
-    @Test public void activeManualViewReceivesWatchdogAnrEvenInBackground() throws Exception {
+    @Test public void activeManualViewDoesNotBypassBackgroundOnsetFilter() throws Exception {
         FTActivityManager.get().appForeground();
         rum.startView("manual-screen");
         String viewId = active().getId();
@@ -454,18 +514,31 @@ public class RUMIntervalFieldsTest {
         rum.onAppBackground();
         assertFalse(active().isClose());
         runQueuedEvents(() -> reportWatchdog(AppState.BACKGROUND));
-        assertEquals(viewId, tags.get("error").get(Constants.KEY_RUM_VIEW_ID));
-        assertEquals("background", tags.get("error").get(Constants.KEY_RUM_ERROR_SITUATION));
+        assertFalse(tags.containsKey("error"));
+        assertEquals(viewId, active().getId());
     }
 
-    @Test public void foregroundReturnKeepsBackgroundOnsetButRoutesToCurrentView() throws Exception {
+    @Test public void foregroundReturnDropsBackgroundOnsetWatchdog() throws Exception {
         FTActivityManager.get().appBackGround();
         FTActivityManager.get().appForeground();
         rum.startView("returned-screen");
         String viewId = active().getId();
-        runQueuedEvents(() -> reportWatchdog(AppState.BACKGROUND));
+        int[] providerCalls = {0};
+        int[] completions = {0};
+        replace(FTRUMInnerManager.class, rum, "issueFieldEnricher", new FTIssueFieldEnricher(issue -> {
+            providerCalls[0]++;
+            return null;
+        }));
+        runQueuedEvents(() -> rum.addAutomaticIssue("stack", "anr", Utils.getCurrentNanoTime(),
+                FTIssueCategory.ANR, ErrorType.ANR_ERROR.toString(), AppState.BACKGROUND,
+                false, "main", null, () -> completions[0]++));
+        assertFalse(tags.containsKey("error"));
+        assertEquals(viewId, active().getId());
+        assertEquals(0, providerCalls[0]);
+        assertEquals(1, completions[0]);
+        runQueuedEvents(() -> reportWatchdog(AppState.RUN));
+        assertEquals("run", tags.get("error").get(Constants.KEY_RUM_ERROR_SITUATION));
         assertEquals(viewId, tags.get("error").get(Constants.KEY_RUM_VIEW_ID));
-        assertEquals("background", tags.get("error").get(Constants.KEY_RUM_ERROR_SITUATION));
     }
 
     @Test public void startupWatchdogStillUsesLaunchContext() throws Exception {
@@ -540,6 +613,8 @@ public class RUMIntervalFieldsTest {
                 task.run();
             }
             assertEquals("background", tags.get("error").get(Constants.KEY_RUM_ERROR_SITUATION));
+            assertFalse(fields.get("error").containsKey(Constants.KEY_RUM_APP_STATE));
+            assertFalse(tags.get("error").containsKey(Constants.KEY_RUM_APP_STATE));
             assertTrue(lines.get("error").contains("error_situation=background"));
             assertEquals(AppState.RUN, manager.getAppState());
             if (historical) {
@@ -567,7 +642,9 @@ public class RUMIntervalFieldsTest {
     private void advanceTo(long time) { clock.advance(time - clock.now); }
     private ThreadPoolExecutor executor(boolean run) {
         return new ThreadPoolExecutor(1, 1, 1, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
-            @Override public void execute(Runnable task) { if (run) task.run(); }
+            @Override public void execute(Runnable task) {
+                if (run) task.run(); else queuedEvents.add(task);
+            }
         };
     }
     private static Object replace(Class<?> type, Object owner, String name, Object value) throws Exception {

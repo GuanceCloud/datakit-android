@@ -560,6 +560,7 @@ public class FTRUMInnerManager {
             RUMCustomKeys.putUserProperties(activeAction.getProperty(), property);
         }
         activeAction.setCollectType(checkSessionWillCollect(activeAction.getSessionId()));
+        activeAction.frozenAppState = appStateHistory().during(startTime, duration);
         initAction(activeAction, true);
         if (isLaunchActionType(actionType)) {
             closeLaunchViewIfForegroundViewIsActive(duration);
@@ -1235,10 +1236,10 @@ public class FTRUMInnerManager {
                 && ErrorType.ANR_ERROR.toString().equals(errorType);
         if (watchdogAnr) {
             ActiveViewBean view = activeView;
-            // Match the RUM background-event policy, independently of the onset state.
+            // Foreground recovery cannot make a background-origin probe eligible.
             // Synthetic fallback Views do not constitute an active page receiving the Error.
-            if ((view == null || view.isClose())
-                    && FTActivityManager.get().getAppState() == AppState.BACKGROUND) {
+            if (state == AppState.BACKGROUND || ((view == null || view.isClose())
+                    && FTActivityManager.get().getAppState() == AppState.BACKGROUND)) {
                 if (callBack != null) {
                     callBack.onComplete();
                 }
@@ -1337,8 +1338,7 @@ public class FTRUMInnerManager {
                 fields.put(Constants.KEY_RUM_FOREGROUND_CRASH_FREE_DURATION, crashFreeDuration.foregroundDuration);
                 fields.put(Constants.KEY_RUM_BACKGROUND_CRASH_FREE_DURATION, crashFreeDuration.backgroundDuration);
             }
-            // Watchdog acceptance follows current View routing; error_situation still
-            // describes the probe's onset, including a background-to-foreground transition.
+            // Accepted watchdog events use current View routing and retain their onset situation.
             attachRUMRelative(tags, fields, true, watchdogAnr ? null : state, watchdogAnr);
             final String issueViewId = HashMapUtils.getString(
                     tags, Constants.KEY_RUM_VIEW_ID);
@@ -1505,6 +1505,8 @@ public class FTRUMInnerManager {
         bean.resourceRequestBodySize = netStatusBean.requestBodySize;
         bean.resourceConnectionReuse = netStatusBean.connectionReuse;
         bean.resourceConnectionReuseKnown = netStatusBean.connectionReuseKnown;
+        bean.frozenAppState = appStateHistory().during(bean.appStateStartTime, bean.resourceLoad);
+        bean.errorAppState = appStateHistory().at(EventAppState.end(bean.appStateStartTime, bean.resourceLoad));
         bean.netStateSet = true;
         checkToAddResource(resourceId, bean);
     }
@@ -1562,7 +1564,7 @@ public class FTRUMInnerManager {
             HashMap<String, Object> fields = RUMCustomKeys.copy(bean.property);
             fields.put(Constants.KEY_RUM_SESSION_START_REASON, bean.sessionStartReason);
             fields.put(Constants.KEY_RUM_APP_STATE,
-                    appStateHistory().during(bean.appStateStartTime, bean.resourceLoad));
+                    bean.frozenAppState);
 
             tags.put(Constants.KEY_RUM_RESOURCE_URL_HOST, bean.urlHost);
 
@@ -1696,7 +1698,8 @@ public class FTRUMInnerManager {
                     Constants.FT_MEASUREMENT_RUM_RESOURCE, tags, fields, timingCallback, collectType, bean.visitorId);
             unscheduledWrites--;
 
-            long time = Utils.getCurrentNanoTime();
+            long time = EventAppState.end(bean.appStateStartTime, bean.resourceLoad);
+            if (time <= 0) time = bean.startTime;
 
             if (networkError) {
                 SyncTaskManager.get().setErrorTimeLine(time, activeView);
@@ -1706,7 +1709,7 @@ public class FTRUMInnerManager {
                 errorField.put(Constants.KEY_RUM_SESSION_START_REASON, bean.sessionStartReason);
                 errorTags.put(Constants.KEY_RUM_ERROR_TYPE, ErrorType.NETWORK.toString());
                 errorTags.put(Constants.KEY_RUM_ERROR_SOURCE, ErrorSource.NETWORK.toString());
-                errorTags.put(Constants.KEY_RUM_ERROR_SITUATION, FTActivityManager.get().getAppState());
+                errorTags.put(Constants.KEY_RUM_ERROR_SITUATION, EventAppState.toLegacy(bean.errorAppState).toString());
                 errorTags.put(Constants.KEY_RUM_ACTION_ID, actionId);
                 errorTags.put(Constants.KEY_RUM_ACTION_NAME, actionName);
                 errorTags.put(Constants.KEY_RUM_VIEW_ID, viewId);
@@ -2038,6 +2041,9 @@ public class FTRUMInnerManager {
     private void closeAction(ActiveActionBean bean, final boolean force) {
         if (bean.summaryGenerated) return;
         final String actionId = bean.getId();
+        if (bean.frozenAppState == null) {
+            bean.frozenAppState = appStateHistory().during(bean.getStartTime(), bean.getDuration());
+        }
         closingActions.put(actionId, bean);
         final long duration = bean.getDuration();
         final String attr = bean.getAttrJsonString();
@@ -2254,6 +2260,8 @@ public class FTRUMInnerManager {
         fields.put(Constants.KEY_RUM_ACTION_RESOURCE_COUNT, bean.getResourceCount());
         fields.put(Constants.KEY_RUM_ACTION_ERROR_COUNT, bean.getErrorCount());
         fields.put(Constants.KEY_RUM_ACTION_DURATION, bean.getDuration());
+        fields.put(Constants.KEY_RUM_APP_STATE, bean.frozenAppState == null
+                ? AppStateHistory.UNKNOWN : bean.frozenAppState);
         if (bean.isHasReplay()) {
             fields.put(Constants.KEY_HAS_REPLAY, true);
         }
