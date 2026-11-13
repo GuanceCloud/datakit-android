@@ -46,6 +46,25 @@ import okhttp3.WebSocketListener;
 public class FTAutoTrack {
     public final static String TAG = Constants.LOG_TAG_PREFIX + "AutoTrack";
     private static boolean lifecycleCallbacksRegistered;
+    private static Application lifecycleApplication;
+    private static FTActivityLifecycleCallbacks lifecycleCallbacks;
+    private static boolean lifecycleStopped;
+
+    static synchronized void stopLifecycle() {
+        if (lifecycleApplication != null && lifecycleCallbacks != null) {
+            lifecycleApplication.unregisterActivityLifecycleCallbacks(lifecycleCallbacks);
+            lifecycleCallbacks.release();
+        }
+        lifecycleApplication = null;
+        lifecycleCallbacks = null;
+        lifecycleCallbacksRegistered = false;
+        lifecycleStopped = true;
+        FTAppStartCounter.get().appStateMonitor.stop();
+    }
+
+    static synchronized void restartLifecycleIfStopped() {
+        if (lifecycleStopped) startApp(getApplication());
+    }
 
 
     /**
@@ -60,6 +79,8 @@ public class FTAutoTrack {
             FTAppStartCounter.get().captureLegacyStart(startTime);
             FTAppStartCounter.get().appOnCreate(startTime, app != null ? app : getApplication());
             if (lifecycleCallbacksRegistered) return;
+            lifecycleStopped = false;
+            FTAppStartCounter.get().appStateMonitor.onApplicationCreated(app != null ? app : getApplication());
             LogUtils.d(TAG, "startApp:" + app);
             //Determine if it is the main process
             FTActivityLifecycleCallbacks life = new FTActivityLifecycleCallbacks();
@@ -67,10 +88,14 @@ public class FTAutoTrack {
                 Class<?> clazz = PackageUtils.getSophixClass();
                 if (clazz == null || !clazz.isInstance(app)) {
                     app.registerActivityLifecycleCallbacks(life);
+                    lifecycleApplication = app;
+                    lifecycleCallbacks = life;
                     lifecycleCallbacksRegistered = true;
                 }
             } else {
                 getApplication().registerActivityLifecycleCallbacks(life);
+                lifecycleApplication = getApplication();
+                lifecycleCallbacks = life;
                 lifecycleCallbacksRegistered = true;
             }
             new Handler(Looper.getMainLooper()).post(new Runnable() {

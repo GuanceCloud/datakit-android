@@ -66,18 +66,21 @@ final class AppStateHistory {
         String state = UNKNOWN;
         boolean foreground = false;
         boolean background = false;
+        boolean unknown = false;
         for (Entry entry : entries) {
             if (entry.time <= start) {
                 state = entry.state;
             } else if (entry.time < end) {
+                unknown |= UNKNOWN.equals(state);
                 foreground |= FOREGROUND.equals(state);
                 background |= BACKGROUND.equals(state);
                 state = entry.state;
             } else break;
         }
+        unknown |= UNKNOWN.equals(state);
         foreground |= FOREGROUND.equals(state);
         background |= BACKGROUND.equals(state);
-        return foreground && background ? MIXED : foreground ? FOREGROUND
+        return foreground && background ? MIXED : unknown ? UNKNOWN : foreground ? FOREGROUND
                 : background ? BACKGROUND : UNKNOWN;
     }
 

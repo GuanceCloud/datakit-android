@@ -223,6 +223,8 @@ public class ResourceBean {
     public String sessionStartReason = "unknown";
     /** Original epoch origin paired with resourceLoad. */
     public long appStateStartTime;
+    public String frozenAppState = "unknown";
+    public String errorAppState = "unknown";
 
     /** Resource request start time, epoch nanoseconds. */
     public long startTime = Utils.getCurrentNanoTime();

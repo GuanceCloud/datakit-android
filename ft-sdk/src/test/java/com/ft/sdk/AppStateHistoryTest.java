@@ -26,7 +26,7 @@ public class AppStateHistoryTest {
         assertEquals("background", history.between(boundary, clock.now));
     }
 
-    @Test public void coveredUnknownDoesNotMakeAKnownStateMixed() {
+    @Test public void incompleteCoverageStaysUnknownUntilBothStatesAreProven() {
         TestClock clock = new TestClock();
         AppStateHistory history = new AppStateHistory(clock);
         long start = clock.now;
@@ -34,7 +34,7 @@ public class AppStateHistoryTest {
         assertEquals("unknown", history.between(start, clock.now));
         history.record(AppStateHistory.FOREGROUND);
         clock.advance(100);
-        assertEquals("foreground", history.between(start, clock.now));
+        assertEquals("unknown", history.between(start, clock.now));
         history.record(AppStateHistory.BACKGROUND);
         clock.advance(100);
         assertEquals("foreground_and_background", history.between(start, clock.now));

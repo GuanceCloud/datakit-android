@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="launch_test_home_activity" translatable="false">com.ft.DebugMainActivity</string>
+    <string name="launch_test_delay_option">冷启动验证：延迟首页首帧 3 秒</string>
+    <string name="launch_test_channel_option">冷启动验证：增加独立进程页面</string>
+    <string name="launch_test_channel_instructions">独立进程启动验证\n\n现在返回桌面，等待 5 秒，再点 SampleApp 图标。\n\n此测试页退后台后会关闭，恢复时显示首页。请勿清理进程。</string>
+    <string name="launch_test_instructions">开关在下次冷启动生效。强制停止后重开，在闪屏出现时手动返回桌面，等待几秒后回到应用；期间不要清理进程。关闭开关可验证正常快速启动。</string>
+    <style name="LaunchTestHomeTheme" parent="AppTheme" />
+</resources>

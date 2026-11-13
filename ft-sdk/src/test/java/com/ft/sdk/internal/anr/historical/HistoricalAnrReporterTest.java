@@ -31,6 +31,8 @@ public class HistoricalAnrReporterTest {
                     ProcessExitRecord.REASON_ANR, importance[i], null), context, "blocked", "dedupe");
             assertEquals("importance=" + importance[i], "unknown",
                     sink.tags.get(Constants.KEY_RUM_ERROR_SITUATION));
+            assertFalse(sink.fields.containsKey(Constants.KEY_RUM_APP_STATE));
+            assertFalse(sink.tags.containsKey(Constants.KEY_RUM_APP_STATE));
         }
     }
 

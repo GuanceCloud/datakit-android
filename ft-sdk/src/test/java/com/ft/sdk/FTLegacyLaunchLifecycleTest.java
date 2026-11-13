@@ -33,6 +33,7 @@ public class FTLegacyLaunchLifecycleTest {
     @Before public void setup() {
         application = RuntimeEnvironment.getApplication();
         counter = FTAppStartCounter.get();
+        counter.appStateMonitor.stop();
         ((AtomicBoolean) Whitebox.getInternalState(counter, "firstDrawDone")).set(false);
         for (String field : new String[]{"coldStartDuration", "applicationOnCreateTimeLine",
                 "applicationOnCreateCompletedTimeLine", "firstActivityPreOnActivityTimeline", "legacyStartTime"}) {
@@ -51,6 +52,7 @@ public class FTLegacyLaunchLifecycleTest {
 
     @After public void cleanup() {
         application.unregisterActivityLifecycleCallbacks(callbacks);
+        counter.appStateMonitor.stop();
         if (controller != null) {
             callbacks.onActivityPaused(controller.get());
             counter.cancelFirstFrame(controller.get());

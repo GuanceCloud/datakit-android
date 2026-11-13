@@ -67,6 +67,14 @@ class LifeCircleTraceCallback {
         }
     };
 
+    void release() {
+        handler.removeCallbacksAndMessages(null);
+        for (Context context : mCreateMap.keySet()) {
+            if (context instanceof Activity) FTAppStartCounter.get().cancelFirstFrame((Activity) context);
+        }
+        mCreateMap.clear();
+    }
+
     /**
      * Before {@link Activity#onStart()}
      */

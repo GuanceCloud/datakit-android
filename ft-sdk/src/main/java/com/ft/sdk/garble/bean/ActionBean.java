@@ -20,6 +20,8 @@ import java.util.Iterator;
 public class ActionBean {
     /** Explicit stop only; automatic completion keeps the original interaction start. */
     public Long interactionStopTimeNano;
+    /** Frozen occurrence interval, persisted with existing action attributes. */
+    public String frozenAppState;
 
     public long getInteractionTimeNano() {
         return interactionStopTimeNano == null ? startTimeNanoForDuration : interactionStopTimeNano;
@@ -270,6 +272,7 @@ public class ActionBean {
         map.put(RUMCustomKeys.CACHE_KEY, RUMCustomKeys.cache(tags, property));
         if (interactionStopTimeNano != null) map.put("interaction_stop_time_nano", interactionStopTimeNano);
         map.put(Constants.KEY_RUM_SESSION_START_REASON, sessionStartReason);
+        if (frozenAppState != null) map.put("frozen_app_state", frozenAppState);
         map.put(Constants.KEY_RUM_SDK_INNER_KEY_PROPERTY, property);
         map.put(Constants.KEY_RUM_SDK_INNER_KEY_TAGS, tags);
         map.put(Constants.KEY_RUM_SDK_INNER_KEY_COLLECT_TYPE, collectType);
@@ -291,6 +294,7 @@ public class ActionBean {
             RUMCustomKeys.restore(json.optJSONObject(RUMCustomKeys.CACHE_KEY), tags, property);
             interactionStopTimeNano = !json.isNull("interaction_stop_time_nano")
                     ? json.getLong("interaction_stop_time_nano") : null;
+            frozenAppState = json.optString("frozen_app_state", "unknown");
             sessionStartReason = json.optString(Constants.KEY_RUM_SESSION_START_REASON, "unknown");
             this.collectType = json.getString(Constants.KEY_RUM_SDK_INNER_KEY_COLLECT_TYPE);
             this.startTimeNanoForDuration= json.optLong(Constants.KEY_RUM_SDK_INNER_KEY_START_TIME_NANO);

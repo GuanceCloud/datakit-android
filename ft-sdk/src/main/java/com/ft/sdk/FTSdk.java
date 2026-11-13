@@ -104,6 +104,7 @@ public class FTSdk {
                 mFtSdk = new FTSdk(ftSDKConfig);
                 ftSDKConfig.isMainProcess = Utils.isMainProcess();
                 mFtSdk.initFTConfig(ftSDKConfig);
+                FTAutoTrack.restartLifecycleIfStopped();
             }
         } catch (Exception e) {
             LogUtils.e(TAG, "initFTConfig fail:\n" + LogUtils.getStackTraceString(e));
@@ -135,6 +136,7 @@ public class FTSdk {
      * Shutdown running objects within SDK
      */
     public static void shutDown() {
+        FTAutoTrack.stopLifecycle();
         FTVisitorIdManager.get().stop();
         FTURLConnectionResourceReporter.shutdown();
         SyncTaskManager.get().release();
