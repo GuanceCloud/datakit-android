@@ -350,7 +350,7 @@ public class RUMViewTimingIntegrationTest {
         rum.startView("source");
         rum.addAction("first", "click", 0, Utils.getCurrentNanoTime());
         drain();
-        for (String type : new String[]{"tap", "swipe", "back", "custom"}) {
+        for (String type : new String[]{"tap", "swipe", "back", "custom", "launch_warm"}) {
             rum.addAction("later", type, 0, Utils.getCurrentNanoTime());
         }
         rum.startView("target");

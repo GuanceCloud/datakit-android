@@ -83,7 +83,7 @@ public class FTAppStartCounterTest {
     }
 
     @Test
-    public void slowApplicationInitializationRemainsForegroundLaunch() throws Exception {
+    public void slowApplicationInitializationRebasesWarmWithoutInventingBackground() throws Exception {
         setCurrentProcessImportance(
                 ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
 
@@ -105,6 +105,7 @@ public class FTAppStartCounterTest {
                 Whitebox.getInternalState(counter, "launchFromBackground");
 
         Assert.assertFalse(launchFromBackground);
+        Assert.assertTrue((boolean) Whitebox.getInternalState(counter, "firstLaunchWarm"));
     }
 
     @Test
@@ -226,7 +227,8 @@ public class FTAppStartCounterTest {
             Assert.assertEquals(firstAppOnCreate, applicationOnCreateTimeLine);
             // API 23 has no reliable process origin for a pre-Application breakdown.
             Assert.assertEquals(0L, applicationPreOnCreateDuration);
-            Assert.assertEquals(duration, coldStartDuration);
+            Assert.assertEquals(TimeUnit.MILLISECONDS.toNanos(100), coldStartDuration);
+            Assert.assertTrue((boolean) Whitebox.getInternalState(counter, "firstLaunchWarm"));
         } finally {
             FTApplication.APP_START_TIME = originalAppStartTime;
         }
@@ -285,7 +287,7 @@ public class FTAppStartCounterTest {
     }
 
     @Test
-    public void backgroundThenForegroundLaunchKeepsBackgroundTypeAndDuration() throws Exception {
+    public void backgroundThenForegroundLaunchRetainsOriginButRebasesWarmDuration() throws Exception {
         setCurrentProcessImportance(
                 ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE);
         long duration = TimeUnit.HOURS.toNanos(2);
@@ -301,7 +303,8 @@ public class FTAppStartCounterTest {
         Assert.assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND,
                 counter.getColdStartLaunchType());
         long coldStartDuration = Whitebox.getInternalState(counter, "coldStartDuration");
-        Assert.assertEquals(duration, coldStartDuration);
+        Assert.assertEquals(TimeUnit.SECONDS.toNanos(1), coldStartDuration);
+        Assert.assertTrue((boolean) Whitebox.getInternalState(counter, "firstLaunchWarm"));
     }
 
     @Test

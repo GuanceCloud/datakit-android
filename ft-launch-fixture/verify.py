@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--warm-only", action="store_true", help="Run the warm/cold/hot regression suite")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     apk = root / "ft-launch-fixture/build/outputs/apk/debug/ft-launch-fixture-debug.apk"
@@ -53,9 +54,11 @@ def main():
         run("shell", "am", "force-stop", PACKAGE)
         assert "Success" in run("shell", "pm", "clear", PACKAGE)
 
-    def start(gated=False):
+    def start(gated=False, wait_for_window=False):
         command = ["shell", "am", "start", "--activity-single-top", "--activity-reorder-to-front",
                    "-n", ACTIVITY]
+        if wait_for_window:
+            command.append("-W")
         if gated:
             command += ["--ez", "gate_first_frame", "true"]
         output = run(*command)
@@ -106,9 +109,138 @@ def main():
         print("PASS", name, report["launch_type"], "cold_actions=" + str(len(report["cold_actions"])),
               flush=True)
 
+    def verify_warm_launches():
+        def counts(report):
+            return tuple(len(report[key]) for key in ("cold_actions", "warm_actions", "hot_actions"))
+
+        def stored(expected, description):
+            return wait_for(lambda s: counts(s) == expected, description)
+
+        def save_result(name, report, **metrics):
+            settled = status()
+            assert counts(settled) == counts(report) and settled["pid"] == report["pid"], settled
+            result = dict(scenario=name, result="PASS", pid=report["pid"],
+                          cold=counts(report)[0], warm=counts(report)[1], hot=counts(report)[2],
+                          **metrics)
+            (args.output / (name + ".json")).write_text(
+                json.dumps(dict(report, acceptance=result), ensure_ascii=False, indent=2))
+            results.append(result)
+            print("PASS", name, json.dumps(result), flush=True)
+
+        def duration_ns(line):
+            duration = re.search(r"(?:[, ])duration=(\d+)(?:i)?(?:[, ]|$)", line)
+            assert duration, line
+            return int(duration.group(1))
+
+        def assert_warm(report):
+            line = report["warm_actions"][0]
+            assert "view_name=ApplicationLaunch" in line, line
+            for field in ("app_pre_application_init_time", "app_application_init_time",
+                          "app_first_frame_init_time", "app_launch_type"):
+                assert field + "=" not in line, line
+            duration = duration_ns(line)
+            assert duration > 0, line
+            return duration
+
+        def assert_first_activity_warm(report):
+            assert report["first_draw_done"] and counts(report) == (0, 1, 0), report
+            assert sum(e["event"] == "created" for e in report["events"]) == 1, report
+            activity_ns = report["first_activity_observed_ns"]
+            gap = activity_ns - report["process_origin_ns"]
+            assert gap > 10_000_000_000 and report["first_launch_origin_ns"] == activity_ns, report
+            duration = assert_warm(report)
+            drawn_ns = next(e["monotonic_ns"] for e in report["events"]
+                            if e["event"] == "first_draw_observed")
+            assert 0 <= activity_ns + duration - drawn_ns < 500_000_000, report
+            return dict(process_to_activity_ns=gap, duration_ns=duration)
+
+        reset()
+        start(wait_for_window=True)
+        cold = completed("foreground")
+        assert counts(cold) == (1, 0, 0), cold
+        cold_gap = cold["first_activity_observed_ns"] - cold["process_origin_ns"]
+        assert 0 < cold_gap <= 10_000_000_000, cold
+        save_result("cold_control", cold, process_to_activity_ns=cold_gap,
+                    duration_ns=cold["cold_actions"][0]["duration_ns"])
+
+        reset()
+        run("shell", "run-as", PACKAGE, "mkdir", "-p", "files")
+        run("shell", "run-as", PACKAGE, "touch", "files/delay-before-application")
+        start(wait_for_window=True)
+        delayed = stored((0, 1, 0), "real pre-Application delay should produce one warm Action")
+        pre_gap = delayed["application_ns"] - delayed["process_origin_ns"]
+        assert delayed["pre_application_delay_ns"] >= 12_000_000_000 and pre_gap > 10_000_000_000, delayed
+        save_result("pre_application_delay", delayed, process_to_application_ns=pre_gap,
+                    **assert_first_activity_warm(delayed))
+
+        reset()
+        headless = wait_for(lambda s: s["application_ns"] > 0, "headless Application initialized")
+        assert not headless["first_draw_done"] and headless["first_activity_observed_ns"] == 0, headless
+        assert counts(headless) == (0, 0, 0), headless
+        time.sleep(12)
+        start(gated=True)
+        held = wait_for(lambda s: s["listener_registered"] and s["foreground"],
+                        "first Activity should await the real first draw")
+        assert held["pid"] == headless["pid"] and held["application_ns"] == headless["application_ns"], held
+        assert counts(held) == (0, 0, 0) and not held["first_draw_done"], held
+        control("release")
+        first = stored((0, 1, 0), "headless process should report warm after first draw")
+        assert first["pid"] == headless["pid"], first
+        save_result("headless_then_first_activity", first, **assert_first_activity_warm(first))
+
+        reset()
+        start(wait_for_window=True)
+        initial = completed("foreground")
+        control("finish_activity")
+        wait_for(lambda s: not s["foreground"] and any(e["event"] == "destroyed" for e in s["events"]),
+                 "initial Activity destroyed")
+        start(gated=True)
+        recreated = wait_for(lambda s: s["foreground"] and sum(e["event"] == "resumed"
+                             for e in s["events"]) == 2, "replacement Activity resumed")
+        assert recreated["pid"] == initial["pid"] and counts(recreated) == (1, 0, 0), recreated
+        control("release")
+        warm = stored((1, 1, 0), "recreating the Activity should report warm once")
+        assert sum(e["event"] == "created" for e in warm["events"]) == 2, warm
+        save_result("recreate_activity_in_same_process", warm, duration_ns=assert_warm(warm))
+
+        run("shell", "input", "keyevent", "KEYCODE_HOME")
+        wait_for(lambda s: not s["foreground"], "existing Activity stopped")
+        time.sleep(11)
+        start()
+        hot = stored((1, 1, 1), "reusing the existing Activity should report hot once")
+        assert hot["pid"] == initial["pid"], hot
+        assert sum(e["event"] == "created" for e in hot["events"]) == 2, hot
+        save_result("reuse_activity_after_background", hot, duration_ns=duration_ns(hot["hot_actions"][0]))
+
+        reset()
+        start(gated=True)
+        before = wait_for(lambda s: s["foreground"] and s["listener_registered"],
+                          "cold Activity is awaiting first draw")
+        assert counts(before) == (0, 0, 0) and before["launch_type"] == "foreground", before
+        run("shell", "input", "keyevent", "KEYCODE_HOME")
+        wait_for(lambda s: not s["foreground"] and s["launch_type"] == MIXED,
+                 "cold launch enters background while first draw is pending")
+        time.sleep(61)
+        start(gated=True)
+        resumed = wait_for(lambda s: s["foreground"] and s["listener_registered"],
+                           "same process returns with its first draw still pending")
+        assert resumed["pid"] == before["pid"] and counts(resumed) == (0, 0, 0), resumed
+        control("release")
+        mixed = completed(MIXED)
+        action = mixed["cold_actions"][0]
+        assert mixed["pid"] == before["pid"] and counts(mixed) == (1, 0, 0), mixed
+        assert sum(e["event"] == "created" for e in mixed["events"]) == 1, mixed
+        assert mixed["first_frame_duration_ns"] > 60_000_000_000, mixed
+        assert action["duration_ns"] > 60_000_000_000, action
+        save_result("long_mixed_cold_launch", mixed, duration_ns=action["duration_ns"],
+                    first_frame_duration_ns=mixed["first_frame_duration_ns"])
+
     try:
         print("Installing isolated fixture on", args.serial, flush=True)
         run("install", "-r", str(apk))
+        if args.warm_only:
+            verify_warm_launches()
+            return
 
         reset()
         start()

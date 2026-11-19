@@ -32,7 +32,8 @@ import java.util.Map;
  * {@link #onActivityPreStarted(Activity)},{@link #onActivityPreCreated(Activity, Bundle)}, {@link #onActivityPostCreated(Activity, Bundle)}
  * to output {@link Activity} as {@link  Constants#FT_MEASUREMENT_RUM_VIEW} metric
  * Page load time: {@link Constants#KEY_RUM_VIEW_LOAD}
- * Startup time: {@link Constants#ACTION_TYPE_LAUNCH_HOT},{@link Constants#ACTION_NAME_LAUNCH_COLD}
+ * Startup time: {@link Constants#ACTION_TYPE_LAUNCH_COLD},
+ * {@link Constants#ACTION_TYPE_LAUNCH_WARM}, {@link Constants#ACTION_TYPE_LAUNCH_HOT}
  * <p>
  * These can be viewed through Guanceyun Studio <a href="https://docs.guance.com/real-user-monitoring/explorer/view/">Viewer View</a>
  */
@@ -205,7 +206,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     public void onActivityPaused(@NonNull Activity activity) {
         FTAppStartCounter.get().appStateMonitor.onPaused(activity);
         cancelLegacyResume(activity);
-        FTAppStartCounter.get().cancelFirstFrame(activity);
+        mAppRestartCallback.cancelFirstFrame(activity);
         //page close data insertion
         FTRUMConfigManager manager = FTRUMConfigManager.get();
         if (manager.isRumEnable() && manager.getConfig().isEnableTraceUserView()) {

@@ -2,30 +2,31 @@ package com.ft.sdk;
 
 import android.app.Activity;
 import android.content.Context;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 
 import com.ft.sdk.garble.utils.AopUtils;
-import com.ft.sdk.garble.utils.Constants;
-import com.ft.sdk.garble.utils.LogUtils;
+import com.ft.sdk.garble.utils.FirstDrawDoneListener;
 import com.ft.sdk.garble.utils.Utils;
 
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 
 /**
  * create: by huangDianHua
  * time: 2020/6/17 17:50:45
- * description: Handle current application going to background
- * for 10 seconds and then returning to foreground
+ * description: Separate Activity creation on a background return from reuse of an existing Activity.
  */
 class LifeCircleTraceCallback {
-    private static final String TAG = Constants.LOG_TAG_PREFIX + "LifeCircleTraceCallback";
+    private static final long WARM_START_CANDIDATE_TIMEOUT_NS = TimeUnit.SECONDS.toNanos(60);
     /**
      * Message channel
      */
@@ -48,11 +49,28 @@ class LifeCircleTraceCallback {
     private long startTimeNanoTime = 0;
 
     private long startClockTimeNano = 0;
+    private boolean hotResumePending;
 
     /**
      * Cache creation time point
      */
     private final LinkedHashMap<Context, long[]> mCreateMap = new LinkedHashMap<>();
+    private final Map<Context, LaunchActivityState> launchActivities = new IdentityHashMap<>();
+    private final Map<Activity, FirstDrawDoneListener> warmDrawListeners = new IdentityHashMap<>();
+    private boolean backgroundSinceResume;
+    private long warmStartClockTimeNano;
+    private long warmStartTimeNano;
+
+    private static final class LaunchActivityState {
+        final long createdNanoTime;
+        final long createdTime;
+        boolean resumed;
+
+        LaunchActivityState(long createdNanoTime, long createdTime) {
+            this.createdNanoTime = createdNanoTime;
+            this.createdTime = createdTime;
+        }
+    }
 
     /**
      * Used to send delayed messages, execute sleep {@link #alreadySleep} = true operation after 10 seconds
@@ -73,15 +91,21 @@ class LifeCircleTraceCallback {
             if (context instanceof Activity) FTAppStartCounter.get().cancelFirstFrame((Activity) context);
         }
         mCreateMap.clear();
+        launchActivities.clear();
+        clearWarmStart();
+        hotResumePending = false;
     }
 
     /**
      * Before {@link Activity#onStart()}
      */
     public void onPreStart() {
+        hotResumePending = false;
         if (alreadySleep) {// Indicates returning from background
-            if (mInited) {
+            if (mInited && FTAppStartCounter.get().hasCompletedFirstDraw()
+                    && warmStartClockTimeNano == 0) {
                 //hot start
+                hotResumePending = true;
                 startTimeNanoTime = Utils.getCurrentNanoTime();
                 startClockTimeNano = System.nanoTime();
             }
@@ -96,8 +120,11 @@ class LifeCircleTraceCallback {
      * @param context
      */
     public void onPreOnCreate(Context context) {
-        mCreateMap.put(context, new long[]{System.nanoTime(), Utils.getCurrentNanoTime()});
-        FTAppStartCounter.get().checkFirstActivityPreCreate(System.nanoTime());
+        long now = System.nanoTime();
+        long time = Utils.getCurrentNanoTime();
+        mCreateMap.put(context, new long[]{now, time});
+        recordLaunchActivity(context, now, time);
+        FTAppStartCounter.get().checkFirstActivityPreCreate(now);
         if (!mInited) {
 //            FTAutoTrack.startApp();
             // warn start
@@ -109,7 +136,27 @@ class LifeCircleTraceCallback {
     void onLegacyCreated(Activity activity) {
         // Track ownership without inventing an onCreate entry timestamp.
         mCreateMap.put(activity, new long[]{0, 0});
+        recordLaunchActivity(activity, System.nanoTime(), Utils.getCurrentNanoTime());
         FTAppStartCounter.get().onLegacyActivityCreated();
+    }
+
+    private void recordLaunchActivity(Context context, long now, long time) {
+        launchActivities.put(context, new LaunchActivityState(now, time));
+        maybeStartWarm(context);
+    }
+
+    private void maybeStartWarm(Context context) {
+        if (!backgroundSinceResume || !FTAppStartCounter.get().hasCompletedFirstDraw()) return;
+        LaunchActivityState state = launchActivities.get(context);
+        if (state == null || state.resumed) return;
+        if (warmStartClockTimeNano > 0
+                && System.nanoTime() - warmStartClockTimeNano > WARM_START_CANDIDATE_TIMEOUT_NS) {
+            clearWarmStart();
+        }
+        if (warmStartClockTimeNano == 0) {
+            warmStartClockTimeNano = state.createdNanoTime;
+            warmStartTimeNano = state.createdTime;
+        }
     }
 
     /**
@@ -160,12 +207,14 @@ class LifeCircleTraceCallback {
         FTRUMConfigManager manager = FTRUMConfigManager.get();
         FTRUMConfig config = manager.getConfig();
 
+        maybeStartWarm(activity);
         registerFirstFrame(activity);
 
         // Already sleeping
         if (alreadySleep) {
             if (mInited) {
-                if (config.isRumEnable() && config.isEnableTraceUserAction()) {
+                if (hotResumePending && warmStartClockTimeNano == 0
+                        && config.isRumEnable() && config.isEnableTraceUserAction()) {
                     if (startTimeNanoTime > 0) {
                         long now = System.nanoTime();
                         FTAppStartCounter.get().hotStart(now - startClockTimeNano,
@@ -182,9 +231,17 @@ class LifeCircleTraceCallback {
         if (!mInited) {
             mInited = true;
         }
+        LaunchActivityState state = launchActivities.get(activity);
+        if (state != null) state.resumed = true;
+        backgroundSinceResume = false;
+        hotResumePending = false;
     }
 
     void registerFirstFrame(Activity activity) {
+        if (warmStartClockTimeNano > 0) {
+            registerWarmFirstFrame(activity);
+            return;
+        }
         FTAppStartCounter.get().checkFirstFrameStart(activity, new Runnable() {
             @Override
             public void run() {
@@ -200,7 +257,38 @@ class LifeCircleTraceCallback {
 
     }
 
+    private void registerWarmFirstFrame(Activity activity) {
+        if (warmDrawListeners.containsKey(activity)) return;
+        View root = activity.findViewById(android.R.id.content);
+        if (root == null) return;
+        long origin = warmStartClockTimeNano;
+        warmDrawListeners.put(activity, FirstDrawDoneListener.registerForNextDrawCancellable(root, () -> {
+            if (origin != warmStartClockTimeNano) return;
+            long duration = System.nanoTime() - origin;
+            long startTime = warmStartTimeNano;
+            clearWarmStart();
+            FTRUMConfig config = FTRUMConfigManager.get().getConfig();
+            if (config.isRumEnable() && config.isEnableTraceUserAction()) {
+                FTAppStartCounter.get().warmStart(duration, startTime);
+            }
+        }));
+    }
+
+    void cancelFirstFrame(Activity activity) {
+        FTAppStartCounter.get().cancelFirstFrame(activity);
+        FirstDrawDoneListener listener = warmDrawListeners.remove(activity);
+        if (listener != null) listener.cancel();
+    }
+
+    private void clearWarmStart() {
+        warmStartClockTimeNano = 0;
+        warmStartTimeNano = 0;
+        for (FirstDrawDoneListener listener : warmDrawListeners.values()) listener.cancel();
+        warmDrawListeners.clear();
+    }
+
     public void onPreResume(Activity activity) {
+        maybeStartWarm(activity);
         FTActivityManager.get().setCurrentActivity(activity);
     }
 
@@ -208,6 +296,7 @@ class LifeCircleTraceCallback {
      * Triggered when all Activities are onStop
      */
     public void onEnterBackground() {
+        backgroundSinceResume = true;
         if (FTSdk.checkInstallState()) {
             handler.removeMessages(MSG_CHECK_SLEEP_STATUS);
             // Execute after sleeping for a while to distinguish short-term wake-up behaviors
@@ -222,14 +311,10 @@ class LifeCircleTraceCallback {
      */
     public void onPostDestroy(Context context) {
         if (context instanceof Activity) {
-            FTAppStartCounter.get().cancelFirstFrame((Activity) context);
+            cancelFirstFrame((Activity) context);
         }
         mCreateMap.remove(context);
-        // Legacy Started callbacks must still time a warm return after all Activities were destroyed.
-        if (mCreateMap.isEmpty() && Build.VERSION.SDK_INT >= 29) {
-            mInited = false;
-            LogUtils.d(TAG, "Application all close");
-        }
+        launchActivities.remove(context);
     }
 
     /**

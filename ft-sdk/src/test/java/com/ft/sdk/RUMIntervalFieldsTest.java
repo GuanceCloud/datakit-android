@@ -430,6 +430,41 @@ public class RUMIntervalFieldsTest {
         assertEquals("unknown", fields.get("action").get("app_state"));
     }
 
+    @Test public void warmLaunchUsesLaunchViewAndSerializesOnlyItsRebasedInterval() throws Exception {
+        Field configField = FTRUMConfigManager.class.getDeclaredField("config");
+        configField.setAccessible(true);
+        Object oldConfig = configField.get(FTRUMConfigManager.get());
+        FTRUMConfig config = new FTRUMConfig().setRumAppId("warm-test");
+        FTRUMInnerManager shared = FTRUMInnerManager.get();
+        try {
+            for (boolean customHandler : new boolean[]{false, true}) {
+                config.setActionTrackingHandler(customHandler ? event -> {
+                    assertEquals(ActionSourceType.LAUNCH_WARM, event.getSourceType());
+                    return new HandlerAction("custom warm");
+                } : null);
+                configField.set(FTRUMConfigManager.get(), config);
+                shared.initParams(config);
+                queuedEvents.clear();
+                FTAutoTrack.putRUMWarmLaunchPerformance(200, 100);
+                queuedEvents.get(queuedEvents.size() - 1).run();
+                assertEquals(Constants.ACTION_TYPE_LAUNCH_WARM, tags.get("action").get("action_type"));
+                assertEquals(customHandler ? "custom warm" : Constants.ACTION_NAME_LAUNCH_WARM,
+                        tags.get("action").get("action_name"));
+                assertEquals(Constants.VIEW_NAME_APPLICATION_LAUNCH, tags.get("action").get("view_name"));
+                assertEquals(200L, fields.get("action").get("duration"));
+                assertEquals("foreground", fields.get("action").get("app_state"));
+                for (String key : new String[]{"app_launch_type", "app_pre_application_init_time",
+                        "app_application_init_time", "app_first_frame_init_time"}) {
+                    assertFalse(fields.get("action").containsKey(key));
+                    assertFalse(tags.get("action").containsKey(key));
+                }
+            }
+        } finally {
+            shared.release();
+            configField.set(FTRUMConfigManager.get(), oldConfig);
+        }
+    }
+
     @Test public void queuedAutomaticCrashKeepsEventStateWithoutRewindingCurrentState() throws Exception {
         assertAutomaticCrashState(false);
     }

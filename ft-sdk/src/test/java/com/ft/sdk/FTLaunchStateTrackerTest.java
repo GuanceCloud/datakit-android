@@ -55,7 +55,8 @@ public class FTLaunchStateTrackerTest {
             counter.cancelFirstFrame(activity);
         }
         for (String field : new String[]{"coldStartDuration", "applicationOnCreateTimeLine",
-                "applicationOnCreateCompletedTimeLine", "firstActivityPreOnActivityTimeline"}) {
+                "applicationOnCreateCompletedTimeLine", "firstActivityPreOnActivityTimeline",
+                "processStartTimeline", "firstActivityObservedTimeline"}) {
             Whitebox.setInternalState(counter, field, 0L);
         }
         for (String field : new String[]{"foregroundDuringLaunch", "backgroundDuringLaunch",

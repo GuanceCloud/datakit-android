@@ -593,11 +593,30 @@ public class FTAutoTrack {
                                         HashMap<String, Long> applicationInit,
                                         HashMap<String, Long> firstFrameInit,
                                         String appLaunchType) {
+        putRUMLaunchPerformance(isCold ? ActionSourceType.LAUNCH_COLD : ActionSourceType.LAUNCH_HOT,
+                duration, startTime, preApplicationInit, applicationInit, firstFrameInit, appLaunchType);
+    }
+
+    static void putRUMWarmLaunchPerformance(long duration, long startTime) {
+        putRUMLaunchPerformance(ActionSourceType.LAUNCH_WARM, duration, startTime,
+                null, null, null, null);
+    }
+
+    private static void putRUMLaunchPerformance(ActionSourceType sourceType, long duration, long startTime,
+                                               HashMap<String, Long> preApplicationInit,
+                                               HashMap<String, Long> applicationInit,
+                                               HashMap<String, Long> firstFrameInit,
+                                               String appLaunchType) {
+        boolean isCold = sourceType == ActionSourceType.LAUNCH_COLD;
+        boolean isWarm = sourceType == ActionSourceType.LAUNCH_WARM;
+        String actionType = isCold ? Constants.ACTION_TYPE_LAUNCH_COLD
+                : isWarm ? Constants.ACTION_TYPE_LAUNCH_WARM : Constants.ACTION_TYPE_LAUNCH_HOT;
+        String actionName = isCold ? Constants.ACTION_NAME_LAUNCH_COLD
+                : isWarm ? Constants.ACTION_NAME_LAUNCH_WARM : Constants.ACTION_NAME_LAUNCH_HOT;
         FTRUMConfigManager manager = FTRUMConfigManager.get();
         FTActionTrackingHandler handler = manager.getConfig().getActionTrackingHandler();
         if (handler != null) {
-            HandlerAction action = handler.resolveHandlerAction(new ActionEventWrapper(null, isCold ? ActionSourceType.LAUNCH_COLD
-                    : ActionSourceType.LAUNCH_HOT, null));
+            HandlerAction action = handler.resolveHandlerAction(new ActionEventWrapper(null, sourceType, null));
 
             if (action != null) {
                 HashMap<String, Object> actionProperty = RUMCustomKeys.userProperties(action.getProperty());
@@ -630,7 +649,7 @@ public class FTAutoTrack {
                 }
                 FTRUMInnerManager.get().addAction(
                         action.getActionName(),
-                        isCold ? Constants.ACTION_TYPE_LAUNCH_COLD : Constants.ACTION_TYPE_LAUNCH_HOT,
+                        actionType,
                         duration, startTime, actionProperty);
 
             }
@@ -670,8 +689,8 @@ public class FTAutoTrack {
             }
 
             FTRUMInnerManager.get().addAction(
-                    isCold ? Constants.ACTION_NAME_LAUNCH_COLD : Constants.ACTION_NAME_LAUNCH_HOT,
-                    isCold ? Constants.ACTION_TYPE_LAUNCH_COLD : Constants.ACTION_TYPE_LAUNCH_HOT,
+                    actionName,
+                    actionType,
                     duration, startTime, actionProperty);
         }
     }

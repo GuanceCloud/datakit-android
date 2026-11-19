@@ -481,6 +481,7 @@ public class FTRUMInnerManager {
 
     private boolean isLaunchActionType(String actionType) {
         return Constants.ACTION_TYPE_LAUNCH_COLD.equals(actionType)
+                || Constants.ACTION_TYPE_LAUNCH_WARM.equals(actionType)
                 || Constants.ACTION_TYPE_LAUNCH_HOT.equals(actionType);
     }
 

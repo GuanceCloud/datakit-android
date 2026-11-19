@@ -36,7 +36,8 @@ public class FTLegacyLaunchLifecycleTest {
         counter.appStateMonitor.stop();
         ((AtomicBoolean) Whitebox.getInternalState(counter, "firstDrawDone")).set(false);
         for (String field : new String[]{"coldStartDuration", "applicationOnCreateTimeLine",
-                "applicationOnCreateCompletedTimeLine", "firstActivityPreOnActivityTimeline", "legacyStartTime"}) {
+                "applicationOnCreateCompletedTimeLine", "firstActivityPreOnActivityTimeline", "legacyStartTime",
+                "processStartTimeline", "firstActivityObservedTimeline"}) {
             Whitebox.setInternalState(counter, field, 0L);
         }
         for (String field : new String[]{"legacyActivityObserved", "foregroundDuringLaunch",
@@ -84,6 +85,8 @@ public class FTLegacyLaunchLifecycleTest {
 
     @Test public void resumedActivityIsAvailableAndHotReentryHasOneTimingOrigin() {
         resume();
+        controller.visible();
+        controller.get().findViewById(android.R.id.content).getViewTreeObserver().dispatchOnDraw();
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         Assert.assertSame(controller.get(), FTActivityManager.get().curentActivity());
         LifeCircleTraceCallback life = Whitebox.getInternalState(callbacks, "mAppRestartCallback");
@@ -146,6 +149,35 @@ public class FTLegacyLaunchLifecycleTest {
 
     public static class RecreatingActivity extends Activity {
         @Override public boolean isChangingConfigurations() { return true; }
+    }
+
+    @Test public void frameworkCallbacksSeparateRecreatedWarmFromReusedHot() {
+        java.util.List<ActionSourceType> actions = new java.util.ArrayList<>();
+        Whitebox.setInternalState(FTRUMConfigManager.get(), "config", new FTRUMConfig()
+                .setRumAppId("legacy-test").setEnableTraceUserAction(true)
+                .setActionTrackingHandler(event -> { actions.add(event.getSourceType()); return null; }));
+        resume();
+        controller.visible();
+        controller.get().findViewById(android.R.id.content).getViewTreeObserver().dispatchOnDraw();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals(java.util.Arrays.asList(ActionSourceType.LAUNCH_COLD), actions);
+
+        controller.pause().stop().destroy();
+        resume();
+        Assert.assertEquals(1, actions.size());
+        controller.visible();
+        controller.get().findViewById(android.R.id.content).getViewTreeObserver().dispatchOnDraw();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals(java.util.Arrays.asList(ActionSourceType.LAUNCH_COLD,
+                ActionSourceType.LAUNCH_WARM), actions);
+
+        controller.pause().stop();
+        LifeCircleTraceCallback life = Whitebox.getInternalState(callbacks, "mAppRestartCallback");
+        Whitebox.setInternalState(life, "alreadySleep", true);
+        controller.restart().start().resume();
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        Assert.assertEquals(java.util.Arrays.asList(ActionSourceType.LAUNCH_COLD,
+                ActionSourceType.LAUNCH_WARM, ActionSourceType.LAUNCH_HOT), actions);
     }
 
     @Test public void configurationRecreationDoesNotMarkColdStartBackground() {

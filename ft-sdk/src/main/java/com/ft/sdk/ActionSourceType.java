@@ -1,7 +1,7 @@
 package com.ft.sdk;
 
 /**
- * Click source type
+ * Source of an automatically tracked click or application launch.
  */
 public enum ActionSourceType {
     CLICK_VIEW,             // Normal View click
@@ -17,4 +17,6 @@ public enum ActionSourceType {
     CLICK_PAD_CENTER,
     LAUNCH_HOT,             // launch hot
     LAUNCH_COLD,             // launch cold
+    /** Activity creation to its first draw in an existing or already initialized process. */
+    LAUNCH_WARM,
 }
