@@ -4,11 +4,11 @@ import android.content.Intent;
 import android.app.ActivityManager;
 import android.os.Process;
 import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.ScrollView;
-import android.widget.TextView;
 
 /**
  * For testing purposes
@@ -16,6 +16,7 @@ import android.widget.TextView;
  * @author Brandon
  */
 public class DebugMainActivity extends MainActivity {
+    static final String CHANNEL_PAGE_PREF = "launch_channel_page";
     private DebugLaunchFrameGate launchFrameGate;
     private static boolean channelOpened;
     private boolean channelScenario;
@@ -26,7 +27,7 @@ public class DebugMainActivity extends MainActivity {
         SplashActivity.logEvent("home created");
         launchFrameGate = new DebugLaunchFrameGate(this);
         channelScenario = getIntent().getBooleanExtra(SplashActivity.EXTRA_CHANNEL_PAGE,
-                getPreferences(MODE_PRIVATE).getBoolean("launch_channel_page", false));
+                getPreferences(MODE_PRIVATE).getBoolean(CHANNEL_PAGE_PREF, false));
         ScrollView scrollView = findViewById(R.id.scrollView);
         ViewGroup content = (ViewGroup) scrollView.getChildAt(0);
         Button acceptanceButton = new Button(this);
@@ -34,22 +35,18 @@ public class DebugMainActivity extends MainActivity {
         acceptanceButton.setOnClickListener(view -> startActivity(
                 new Intent(this, HistoricalAnrAcceptanceActivity.class)));
         content.addView(acceptanceButton, 0);
+    }
 
-        TextView launchHelp = new TextView(this);
-        launchHelp.setText(R.string.launch_test_instructions);
-        content.addView(launchHelp, 0);
-        CheckBox launchDelay = new CheckBox(this);
-        launchDelay.setText(R.string.launch_test_delay_option);
-        launchDelay.setChecked(DebugLaunchFrameGate.isEnabled(this));
-        launchDelay.setOnCheckedChangeListener((button, checked) ->
-                DebugLaunchFrameGate.setEnabled(this, checked));
-        content.addView(launchDelay, 0);
-        CheckBox channelPage = new CheckBox(this);
-        channelPage.setText(R.string.launch_test_channel_option);
-        channelPage.setChecked(getPreferences(MODE_PRIVATE).getBoolean("launch_channel_page", false));
-        channelPage.setOnCheckedChangeListener((button, checked) -> getPreferences(MODE_PRIVATE)
-                .edit().putBoolean("launch_channel_page", checked).apply());
-        content.addView(channelPage, 1);
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        super.onCreateOptionsMenu(menu);
+        MenuItem launchTests = menu.add(R.string.launch_test_entry);
+        launchTests.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        launchTests.setOnMenuItemClickListener(item -> {
+            new LaunchTestSettingsDialog().show(getSupportFragmentManager(), "launch_tests");
+            return true;
+        });
+        return true;
     }
 
     @Override protected void onResume() {
