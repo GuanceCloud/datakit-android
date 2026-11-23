@@ -1,3 +1,8 @@
+# Unreleased
+
+1. Launch Actions, RUM foreground/background state and automatic LongTask and watchdog ANR filters now use the current process's lifecycle. A visible Activity in another process no longer keeps this process in the foreground. Removed the cross-process visibility broadcast and its manifest permission.
+
+---
 # agent 1.7.7-alpha02
 1. Added `launch_warm` and `ActionSourceType.LAUNCH_WARM`. First Activities arriving more than 10 seconds after the captured process origin are measured from their creation boundary to the first draw as warm starts. After the initial draw, background returns that create an Activity also report warm starts, including when all previous Activities were destroyed; foreground navigation and configuration recreation do not create launch Actions. Existing-Activity returns retain `launch_hot` and its 10-second background threshold and Started-to-post-Resume timing. API 21–28 warm starts use the Created callback as an approximate origin. Warm Actions use the ApplicationLaunch context and omit cold-start phase fields and `app_launch_type`. Completed launches retain their measured duration, including observed background intervals in cold starts. Pending initial launches retain delayed RUM reporting; warm first-draw listeners are cancelled on pause, destruction and SDK shutdown.
 

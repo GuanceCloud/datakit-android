@@ -4,21 +4,18 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Application;
 import android.content.ComponentCallbacks2;
-import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 
 import com.ft.sdk.garble.utils.Constants;
 import com.ft.sdk.garble.utils.LogUtils;
 
 import java.util.Collections;
-import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** Shared, process-lifetime visibility source for launch, RUM history and collection policy. */
+/** Visibility of this process for launch actions, RUM history and collection policy. */
 final class FTAppStateMonitor implements ComponentCallbacks2 {
     private static final long CHECK_DELAY_MS = 250;
     private static final class Holder {
@@ -29,7 +26,6 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
     private final Set<Activity> started = Collections.newSetFromMap(new WeakHashMap<>());
     private final Set<Activity> resumed = Collections.newSetFromMap(new WeakHashMap<>());
     private Application application;
-    private ProcessVisibilityChannel channel;
     private boolean observedActivity;
     private boolean localUiStopped;
     private long checkDelay = CHECK_DELAY_MS;
@@ -72,7 +68,6 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         if (application == null && app != null) {
             application = app;
             application.registerComponentCallbacks(this);
-            channel = new ProcessVisibilityChannel(application, handler, this::checkBackground);
         }
     }
 
@@ -89,50 +84,46 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         checkDelay = CHECK_DELAY_MS;
     }
 
-    private boolean observe(Activity activity) {
+    private void observe(Activity activity) {
         onApplicationCreated(activity.getApplication());
         observedActivity = true;
-        return true;
     }
 
     void onCreated(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         // A router may already have queued its replacement. Do not treat creation as an exit.
         localUiStopped = false;
     }
 
     void onStarted(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         started.add(activity);
         localUiStopped = false;
-        if (channel != null) channel.publish(true);
         foreground();
     }
 
     void onResumed(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         started.add(activity);
         resumed.add(activity);
         localUiStopped = false;
-        if (channel != null) channel.publish(true);
         foreground();
         handler.removeCallbacks(check);
         checkDelay = CHECK_DELAY_MS;
     }
 
     void onPaused(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         resumed.remove(activity);
         scheduleCheck();
     }
 
     void onStopped(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         started.remove(activity);
         resumed.remove(activity);
         if (started.isEmpty() && !activity.isChangingConfigurations()) {
             localUiStopped = true;
-            if (channel != null) channel.publish(false);
             checkBackground();
         } else {
             scheduleCheck();
@@ -140,7 +131,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
     }
 
     void onDestroyed(Activity activity) {
-        if (!observe(activity)) return;
+        observe(activity);
         started.remove(activity);
         resumed.remove(activity);
         // onCreate -> finish -> onDestroy has no Stop. Confirm the process state after
@@ -176,9 +167,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
             // is insufficient; a missing Stop requires evidence that our UI is hidden.
             boolean localHidden = localUiStopped
                     || current.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
-            boolean siblingVisible = hasVisibleSibling();
-            if (siblingVisible) foreground();
-            if (observedActivity && localHidden && !siblingVisible) {
+            if (observedActivity && localHidden) {
                 LogUtils.d(Constants.LOG_TAG_PREFIX + "AppStartCounter",
                         "launch background observed,localUiStopped:" + localUiStopped
                                 + ",importance:" + current.importance);
@@ -192,39 +181,9 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         scheduleCheck();
     }
 
-    private boolean hasVisibleSibling() {
-        ActivityManager manager = (ActivityManager) application.getSystemService(Context.ACTIVITY_SERVICE);
-        // Preserve an explicit Stop/UI-hidden boundary if process enumeration is unavailable.
-        // The process-importance fallback alone requires a complete sibling snapshot.
-        if (manager == null) return !localUiStopped;
-        List<ActivityManager.RunningAppProcessInfo> processes;
-        try {
-            processes = manager.getRunningAppProcesses();
-        } catch (SecurityException ignored) {
-            return !localUiStopped;
-        }
-        if (processes == null) return !localUiStopped;
-        for (ActivityManager.RunningAppProcessInfo process : processes) {
-            if (process != null && process.uid == Process.myUid() && process.pid != Process.myPid()) {
-                Boolean reported = channel == null ? null : channel.visible(process.pid);
-                if (reported != null) {
-                    if (reported) return true;
-                    continue;
-                }
-            }
-            if (process != null && process.uid == Process.myUid() && process.pid != Process.myPid()
-                    && (process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-                    || process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     @Override public void onTrimMemory(int level) {
         if (level == TRIM_MEMORY_UI_HIDDEN && observedActivity && resumed.isEmpty()) {
             localUiStopped = true;
-            if (channel != null) channel.publish(false);
             checkBackground();
         }
     }
@@ -233,10 +192,6 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
     @Override public void onConfigurationChanged(Configuration configuration) { }
 
     void stop() {
-        if (channel != null) {
-            channel.close();
-            channel = null;
-        }
         handler.removeCallbacks(check);
         started.clear();
         resumed.clear();

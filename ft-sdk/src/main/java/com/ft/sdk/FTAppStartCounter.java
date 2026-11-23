@@ -351,7 +351,7 @@ class FTAppStartCounter {
     }
 
     /**
-     * Records app-wide lifecycle changes until the cold-start measurement ends.
+     * Records this process's lifecycle changes until its cold-start measurement ends.
      */
     void onAppForeground() {
         if (!firstDrawDone.get()) {

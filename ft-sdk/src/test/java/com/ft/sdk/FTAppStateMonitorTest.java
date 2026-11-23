@@ -6,10 +6,8 @@ import android.app.Application;
 import android.content.Context;
 import android.os.Looper;
 import android.os.Process;
-import android.os.SystemClock;
 
 import com.ft.sdk.garble.bean.AppState;
-import com.ft.sdk.garble.utils.Utils;
 
 import org.junit.After;
 import org.junit.Before;
@@ -56,19 +54,19 @@ public class FTAppStateMonitorTest {
 
     @After public void cleanup() { monitor.stop(); }
 
-    @Test public void delayedSiblingBackgroundUpdatesAllReadersEvenAfterFirstDraw() {
+    @Test public void localStopUpdatesAllReadersWhileSiblingStaysForegroundAfterFirstDraw() {
         Activity activity = Robolectric.buildActivity(Activity.class).create().get();
         monitor.onStarted(activity);
         monitor.onResumed(activity);
         long start = clock.now;
         clock.advance(20);
-        // Startup finishes; global observation must keep working for subsequent RUM data.
+        // Completing a launch freezes its classification. RUM still tracks local transitions.
         counter.coldStart(System.nanoTime());
         processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         monitor.onPaused(activity);
         monitor.onStopped(activity);
-        assertEquals(AppState.RUN, FTActivityManager.get().getAppState());
-        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
+        assertFalse(FTActivityLifecycleCallbacks.isAppInForeground());
+        assertEquals(AppState.BACKGROUND, FTActivityManager.get().getAppState());
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
         assertFalse(FTActivityLifecycleCallbacks.isAppInForeground());
         assertEquals(AppState.BACKGROUND, FTActivityManager.get().getAppState());

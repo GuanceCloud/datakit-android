@@ -19,8 +19,11 @@ def main():
     parser.add_argument("--home-at", choices=("home_resumed", "home_created", "router_created"),
                         default="home_resumed", help="Lifecycle event after which Home is sent")
     parser.add_argument("--channel-page", action="store_true", help="Visit a sibling-process UI before Home")
-    parser.add_argument("--expect-shared-state", action="store_true",
-                        help="Also require shared visibility boundaries (patched SDK only)")
+    visibility = parser.add_mutually_exclusive_group()
+    visibility.add_argument("--expect-process-state", action="store_true",
+                            help="Require the main process to enter background when its own UI stops")
+    visibility.add_argument("--expect-shared-state", action="store_true",
+                            help="Check the older SDK behavior that combined visibility across processes")
     parser.add_argument("--verify-upload", action="store_true",
                         help="Check actual launch fields and a successful upload from this process")
     parser.add_argument("--expected", choices=("foreground", "background", "foreground_and_background"))
@@ -93,6 +96,7 @@ def main():
         trigger_line = wait_for("LaunchTypeSample: " + trigger, start=marker_index)
         pid = trigger_line.split()[2]
         result["pid"] = pid
+        main_background = r"\s" + re.escape(pid) + r"\s+\d+\s+D .*AppStateMonitor: state:background"
 
         def main_cold_starts():
             return [s for s in lines[marker_index:]
@@ -101,6 +105,8 @@ def main():
         if args.channel_page:
             wait_for("LaunchTypeSample: channel resumed", start=marker_index)
             wait_for("LaunchTypeSample: home stopped", start=marker_index)
+            if args.expect_process_state:
+                wait_for(main_background, start=lines.index(trigger_line, marker_index))
             if args.expect_shared_state and any(
                     "AppStateMonitor: state:background" in s and s.split()[2] == pid
                     for s in lines[marker_index:]):
@@ -127,9 +133,8 @@ def main():
                 if not resumed or any("com.ft/" in s for s in resumed):
                     raise RuntimeError("Home did not put the Sample behind the launcher")
             time.sleep(5)
-            if args.expect_shared_state:
-                wait_for(r"\s" + re.escape(pid) + r"\s+\d+\s+D .*AppStateMonitor: state:background",
-                         start=pause_index)
+            if args.expect_shared_state or (args.expect_process_state and not args.channel_page):
+                wait_for(main_background, start=pause_index)
             if run("shell", "pidof", "com.ft") != pid:
                 raise RuntimeError("App process changed while backgrounded")
             if args.scenario == "background" and main_cold_starts():

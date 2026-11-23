@@ -197,33 +197,60 @@ public class FTLaunchStateTrackerTest {
     }
 
     @Test
-    public void siblingForegroundAtLocalStopDoesNotHideLaterAppBackgroundInterval() {
+    public void localStopIsRecordedBeforeFirstDrawWhileSiblingRemainsForeground() {
         startOrigin(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         ActivityController<Activity> page = page(Activity.class);
         counter.appOnCreateCompleted(System.nanoTime());
         processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
                 ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         page.pause().stop();
-        assertTrue(FTActivityLifecycleCallbacks.isAppInForeground());
-
-        // Model the sibling UI/foreground work ending while the local process has no Activity.
-        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
-                ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(11, TimeUnit.SECONDS);
-        assertFalse(FTActivityLifecycleCallbacks.isAppInForeground());
+        assertLaunchPending();
+        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND,
+                counter.getColdStartLaunchType());
 
         processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
-                ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         page.restart().start().resume();
         finishDraw(page.get());
-        assertEquals("The whole app was backgrounded after the foreground sibling ended",
-                Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND,
+        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND,
                 counter.getColdStartLaunchType());
     }
 
     private void startOrigin(int importance) {
         processes(importance, ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
         counter.appOnCreate(System.nanoTime(), application);
+    }
+
+    @Test public void serviceProcessWithVisibleSiblingKeepsItsOwnBackgroundOrigin() {
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+        counter.appOnCreate(System.nanoTime(), application);
+        counter.appOnCreateCompleted(System.nanoTime());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertLaunchPending();
+        assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND, counter.getColdStartLaunchType());
+
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+        ActivityController<Activity> localPage = page(Activity.class);
+        finishDraw(localPage.get());
+        assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND, counter.getColdStartLaunchType());
+    }
+
+    @Test public void visibleSiblingDoesNotStartLocalForegroundHistoryBeforeFirstActivity() {
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE);
+        counter.appOnCreate(System.nanoTime(), application);
+        counter.appOnCreateCompleted(System.nanoTime());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertFalse(FTActivityLifecycleCallbacks.isAppInForeground());
+        assertLaunchPending();
+
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
+        assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND, counter.getColdStartLaunchType());
+        assertLaunchPending();
     }
 
     @Test public void pausedHiddenProcessWithoutStopIsMixed() {
@@ -361,7 +388,7 @@ public class FTLaunchStateTrackerTest {
         assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND, counter.getColdStartLaunchType());
     }
 
-    @Test public void routingSplashToSiblingPageRemembersBackgroundWithoutAnotherHomeStop() {
+    @Test public void siblingPageStoppingDoesNotChangeLocalLaunchClassification() {
         ActivityController<RoutingSplashActivity> router = routingSplash();
         ActivityController<LaunchHomeActivity> home = page(LaunchHomeActivity.class);
         // Device reproduction: Main stops while the independent page has foreground importance.
@@ -371,9 +398,9 @@ public class FTLaunchStateTrackerTest {
         router.destroy();
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
         assertLaunchPending();
-        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND, counter.getColdStartLaunchType());
+        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND, counter.getColdStartLaunchType());
 
-        // Home backgrounds that other process. No new lifecycle event arrives in this process.
+        // The sibling now stops. The local launch is still waiting for its own first draw.
         processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED,
                 ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED);
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS);
@@ -427,16 +454,17 @@ public class FTLaunchStateTrackerTest {
         assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND, counter.getColdStartLaunchType());
     }
 
-    @Test public void visibleSiblingKeepsStartupForeground() {
+    @Test public void visibleSiblingCannotCompleteLocalFirstDrawOrMaskLocalBackground() {
         startOrigin(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
         ActivityController<Activity> page = page(Activity.class);
         processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
                 ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE);
         page.pause().stop();
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS);
+        assertLaunchPending();
         page.restart().start().resume();
         finishDraw(page.get());
-        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND, counter.getColdStartLaunchType());
+        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND_AND_BACKGROUND, counter.getColdStartLaunchType());
     }
 
     @Test public void completedDrawKeepsGlobalObservationWithoutRewritingLaunch() {

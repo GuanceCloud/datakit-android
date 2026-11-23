@@ -1,25 +1,21 @@
 package com.ft.sdk;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.Application;
 import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Process;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.ft.sdk.garble.gesture.WindowCallbackTracker;
 import com.ft.sdk.garble.utils.Constants;
-import com.ft.sdk.garble.utils.FpsUtils;
 
 import java.util.HashMap;
 import java.util.IdentityHashMap;
-import java.util.List;
 import java.util.Map;
 
 
@@ -288,39 +284,8 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
 
     }
 
+    /** Returns whether this process has foreground UI. */
     public static boolean isAppInForeground() {
         return FTAppStartCounter.get().appStateMonitor.isForeground();
-    }
-
-    /**
-     * Returns whether another process owned by this application currently presents UI.
-     * Framework runtimes such as Cocos Creator 2 may host their Activity in a dedicated
-     * process while the SDK stays in the main process.
-     */
-    private static boolean hasForegroundSiblingProcess(Context context) {
-        ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-        if (manager == null) return false;
-        try {
-            return hasForegroundSiblingProcess(
-                    manager.getRunningAppProcesses(), Process.myUid(), Process.myPid());
-        } catch (SecurityException ignored) {
-            return false;
-        }
-    }
-
-    static boolean hasForegroundSiblingProcess(
-            List<ActivityManager.RunningAppProcessInfo> processes,
-            int applicationUid,
-            int currentProcessId) {
-        if (processes == null) return false;
-        for (ActivityManager.RunningAppProcessInfo process : processes) {
-            if (process != null
-                    && process.uid == applicationUid
-                    && process.pid != currentProcessId
-                    && process.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
-                return true;
-            }
-        }
-        return false;
     }
 }
