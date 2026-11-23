@@ -60,7 +60,7 @@ public class FTLogger {
      *
      * @param content   Log content, maximum limit {@link com.ft.sdk.garble.bean.BaseContentBean#LIMIT_SIZE}
      * @param status    Log level
-     * @param isSilence Whether silent
+     * @param isSilence true to skip the sync trigger after writing the batch to the local cache
      */
     public void logBackground(String content, Status status, boolean isSilence) {
         logBackground(content, status.name, null, isSilence);
@@ -83,7 +83,7 @@ public class FTLogger {
      * @param content   Log content, maximum limit {@link com.ft.sdk.garble.bean.BaseContentBean#LIMIT_SIZE}
      * @param status    Log level
      * @param property  Additional properties
-     * @param isSilence Whether silent
+     * @param isSilence true to skip the sync trigger after writing the batch to the local cache
      */
     public void logBackground(String content, Status status, HashMap<String, Object> property, boolean isSilence) {
         logBackground(content, status.name, property, isSilence);
@@ -104,6 +104,7 @@ public class FTLogger {
      *
      * @param content Log content, maximum limit {@link com.ft.sdk.garble.bean.BaseContentBean#LIMIT_SIZE}
      * @param status   Log level
+     * @param isSilence true to skip the sync trigger after writing the batch to the local cache
      */
     public void logBackground(String content, String status, boolean isSilence) {
         logBackground(content, status, null, isSilence);
@@ -126,7 +127,7 @@ public class FTLogger {
      * @param content   Log content, maximum limit {@link com.ft.sdk.garble.bean.BaseContentBean#LIMIT_SIZE}
      * @param status    Custom status
      * @param property  Additional properties
-     * @param isSilence Whether silent
+     * @param isSilence true to skip the sync trigger after writing the batch to the local cache
      */
     public void logBackground(String content, String status, HashMap<String, Object> property, boolean isSilence) {
 

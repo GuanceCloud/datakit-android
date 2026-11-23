@@ -379,7 +379,7 @@ public class FTRUMConfig {
     }
 
     /**
-     * Set log discard strategy
+     * Selects which RUM events to discard when the RUM count limit is reached.
      *
      * @param rumCacheDiscardStrategy strategy used when the RUM cache limit is reached
      * @return this config for chaining
