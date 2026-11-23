@@ -50,6 +50,8 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     private final FTFragmentLifecycleHelper mFragmentLifecycleHelper = new FTFragmentLifecycleHelper();
 
     void release() {
+        mFragmentLifecycleHelper.release();
+        mDispatcherReceiver.release();
         for (Activity activity : new java.util.ArrayList<>(legacyResumes.keySet())) {
             cancelLegacyResume(activity);
         }
@@ -217,9 +219,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
             }
         }
 
-        if (manager.isRumEnable() && manager.getConfig().isEnableTraceUserAction()) {
-            mDispatcherReceiver.stopTrack(activity.getWindow());
-        }
+        mDispatcherReceiver.stopTrack(activity.getWindow());
 
     }
 
