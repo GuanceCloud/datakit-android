@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -203,13 +204,13 @@ public class FTTrackInner {
      * @param globalContext
      */
     void appendInternalGlobalContext(HashMap<String, Object> globalContext) {
-        dataHelper.appendInternalGlobalContext(globalContext);
-        SessionReplayBridge.appendRumLinkKeys(globalContext);
+        Map<String, Object> snapshot = dataHelper.appendInternalGlobalContext(globalContext);
+        SessionReplayBridge.appendRumLinkKeys(snapshot);
     }
 
     void appendGlobalContext(HashMap<String, Object> globalContext) {
-        dataHelper.appendGlobalContext(globalContext);
-        SessionReplayBridge.appendRumLinkKeys(globalContext);
+        Map<String, Object> snapshot = dataHelper.appendGlobalContext(globalContext);
+        SessionReplayBridge.appendRumLinkKeys(snapshot);
     }
 
     /**
@@ -229,8 +230,8 @@ public class FTTrackInner {
      * @param globalContext
      */
     void appendRUMGlobalContext(HashMap<String, Object> globalContext) {
-        dataHelper.appendRUMGlobalContext(globalContext);
-        SessionReplayBridge.appendRumLinkKeys(globalContext);
+        Map<String, Object> snapshot = dataHelper.appendRUMGlobalContext(globalContext);
+        SessionReplayBridge.appendRumLinkKeys(snapshot);
     }
 
     /**

@@ -439,7 +439,9 @@ public class FTSdk {
     }
 
     /**
-     * Dynamically set global tag
+     * Appends a snapshot of the supplied global attributes. If copying detects a concurrent
+     * modification, the entire batch is skipped. Successful calls write values changed by
+     * {@link DataModifier} back to the supplied map.
      *
      * @param globalContext global attributes appended to all data types
      */
@@ -462,7 +464,9 @@ public class FTSdk {
     }
 
     /**
-     * Dynamically set RUM global tag
+     * Appends a snapshot of the supplied RUM attributes. If copying detects a concurrent
+     * modification, the entire batch is skipped. Successful calls write values changed by
+     * {@link DataModifier} back to the supplied map.
      *
      * @param globalContext attributes appended only to RUM data
      */

@@ -16,6 +16,7 @@ import com.ft.sdk.internal.RUMCustomKeys;
 import org.json.JSONObject;
 
 import java.util.Collections;
+import java.util.ConcurrentModificationException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -156,27 +157,23 @@ public class SyncDataHelper {
         return rumLinkData;
     }
 
-    /**
-     * Replace the entire dictionary
-     *
-     * @param map
-     * @return
-     */
-    private Map<String, Object> applyModifier(HashMap<String, Object> map) {
-        if (dataModifier == null || map == null) return map;
-        Iterator<Map.Entry<String, Object>> it = map.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<String, Object> entry = it.next();
+    private void applyModifier(HashMap<String, Object> map) {
+        applyModifier(map, null);
+    }
+
+    private void applyModifier(HashMap<String, Object> map, Map<String, Object> changes) {
+        if (dataModifier == null || map == null) return;
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
             String key = entry.getKey();
             Object oldValue = entry.getValue();
             Object newValue = dataModifier.modify(key, oldValue);
-            if (newValue != oldValue) {
-                if (newValue != null && !newValue.equals(oldValue)) {
-                    entry.setValue(newValue);
+            if (newValue != oldValue && newValue != null && !newValue.equals(oldValue)) {
+                entry.setValue(newValue);
+                if (changes != null) {
+                    changes.put(key, newValue);
                 }
             }
         }
-        return map;
     }
 
 
@@ -231,12 +228,12 @@ public class SyncDataHelper {
      *
      * @param globalContext
      */
-    void appendGlobalContext(HashMap<String, Object> globalContext) {
-        appendContext(globalContext, false, true);
+    Map<String, Object> appendGlobalContext(HashMap<String, Object> globalContext) {
+        return appendContext(globalContext, false, true);
     }
 
-    void appendInternalGlobalContext(HashMap<String, Object> globalContext) {
-        appendContext(globalContext, false, false);
+    Map<String, Object> appendInternalGlobalContext(HashMap<String, Object> globalContext) {
+        return appendContext(globalContext, false, false);
     }
 
     void appendGlobalContext(String key, String value) {
@@ -247,8 +244,8 @@ public class SyncDataHelper {
         }
     }
 
-    void appendRUMGlobalContext(HashMap<String, Object> globalContext) {
-        appendContext(globalContext, true, true);
+    Map<String, Object> appendRUMGlobalContext(HashMap<String, Object> globalContext) {
+        return appendContext(globalContext, true, true);
     }
 
     void appendRUMGlobalContext(String key, String value) {
@@ -265,19 +262,29 @@ public class SyncDataHelper {
         return values;
     }
 
-    private void appendContext(HashMap<String, Object> context, boolean rum, boolean user) {
-        if (context == null) return;
-        HashMap<String, Object> values = contextValues(context);
+    // Return the accepted snapshot for Replay, or null if the batch was skipped.
+    private Map<String, Object> appendContext(HashMap<String, Object> context, boolean rum, boolean user) {
+        if (context == null) return null;
+        HashMap<String, Object> values;
+        try {
+            values = contextValues(context);
+        } catch (ConcurrentModificationException ignored) {
+            return null;
+        }
         Set<String> keys = user ? RUMCustomKeys.userKeys(values) : Collections.emptySet();
-        applyModifier(values);
-        // Replay's map overload consumes the modified input after this call, as before.
-        // Only the isolated values/source snapshot is retained for serialization.
-        context.putAll(values);
+        if (dataModifier != null) {
+            HashMap<String, Object> changes = new HashMap<>();
+            applyModifier(values, changes);
+            if (!changes.isEmpty()) {
+                context.putAll(changes);
+            }
+        }
         synchronized (contextLock) {
             (rum ? dynamicLRumTags : dynamicBaseTags).putAll(values);
             (rum ? dynamicRUMUserKeys : dynamicBaseUserKeys).addAll(keys);
             rumReservedKeys.addAll(values.keySet());
         }
+        return values;
     }
 
     Set<String> getRUMReservedKeys() {

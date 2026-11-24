@@ -48,6 +48,7 @@ android {
 configurations { urlConnectionAdapterTest }
 
 dependencies {
+    def tbsSdk = files("../tbs_sdk_thirdapp_v4.3.0.185_44085_sharewithdownloadwithfile_withoutGame_obfs_20210809_201442.jar")
     implementation project(':ft-diagnostics-api')
     urlConnectionAdapterTest "com.squareup.okhttp3:okhttp-urlconnection:3.12.13"
     implementation fileTree(dir: 'libs', include: ['*.jar'])
@@ -61,6 +62,7 @@ dependencies {
     testImplementation 'com.google.mockwebserver:mockwebserver:20130706'
     testImplementation 'com.squareup.okhttp3:okhttp:4.5.0'
     testRuntimeOnly project(":ft-native")
+    testRuntimeOnly tbsSdk
     testImplementation project(":ft-session-replay")
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
@@ -72,7 +74,7 @@ dependencies {
     compileOnly 'com.squareup.okhttp3:okhttp:4.5.0'
     compileOnly project(":ft-native")
     compileOnly project(":ft-session-replay")
-    compileOnly files("../tbs_sdk_thirdapp_v4.3.0.185_44085_sharewithdownloadwithfile_withoutGame_obfs_20210809_201442.jar")
+    compileOnly tbsSdk
     compileOnly files("../app/libs/lib.5plus.base-release.aar")
 }
 

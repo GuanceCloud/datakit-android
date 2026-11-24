@@ -2,6 +2,7 @@
 
 1. Launch Actions, RUM foreground/background state and automatic LongTask and watchdog ANR filters now use the current process's lifecycle. A visible Activity in another process no longer keeps this process in the foreground. Removed the cross-process visibility broadcast and its manifest permission.
 2. Shutting down the SDK while an Activity is in the foreground now detaches Fragment and Window tracking callbacks. Reinstalling the SDK on the same Activity no longer duplicates Fragment Views or key-event handler calls.
+3. `appendGlobalContext(HashMap)` and `appendRUMGlobalContext(HashMap)` now skip the entire batch when copying the input detects a concurrent modification. The SDK and Session Replay retain previously accepted fields. Successful calls write back only values changed by `DataModifier`.
 
 ---
 # agent 1.7.7-alpha02
