@@ -9,6 +9,7 @@
 2. Shutting down the SDK while an Activity is in the foreground now detaches Fragment and Window tracking callbacks. Reinstalling the SDK on the same Activity no longer duplicates Fragment Views or key-event handler calls.
 3. `appendGlobalContext(HashMap)` and `appendRUMGlobalContext(HashMap)` now skip the entire batch when copying the input detects a concurrent modification. The SDK and Session Replay retain previously accepted fields. Successful calls write back only values changed by `DataModifier`.
 4. Restricted the internal SQLite provider to SDK database operations and bound parameters for RUM updates and cache cleanup. Direct calls to the private provider with custom SQL are rejected.
+5. CPU and memory sampling now close their proc files after each read, including when a legacy Android CPU sample can open only the first of its two files.
 
 ---
 # agent 1.7.7-alpha02
