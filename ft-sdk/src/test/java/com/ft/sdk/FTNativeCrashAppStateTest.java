@@ -13,11 +13,24 @@ import java.io.File;
 import java.io.FileWriter;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(manifest = Config.NONE, sdk = 31)
 public class FTNativeCrashAppStateTest {
     @Rule public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    @Test
+    public void startupScanOnlyConsumesFinishedCrashAndAnrReports() throws Exception {
+        assertTrue(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("tombstone_old.native.xcrash")));
+        assertTrue(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("tombstone_old_native.dump")));
+        assertTrue(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("tombstone_legacy_native.dmp")));
+        assertTrue(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("tombstone_new.anr.log")));
+        assertFalse(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("tombstone_nativeproc.trace.log")));
+        assertFalse(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFile("placeholder_000.clean.log")));
+        assertFalse(FTExceptionHandler.isFinishedNativeDump(temporaryFolder.newFolder("tombstone_folder.native.log")));
+    }
 
     @Test
     public void readsNativeSectionsWithoutMistakingStackTextForState() throws Exception {

@@ -67,6 +67,7 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
     androidTestImplementation 'androidx.test.ext:junit:1.1.5'
     androidTestImplementation project(':ft-test')
+    androidTestImplementation project(':ft-native')
     androidTestImplementation 'com.squareup.okhttp3:okhttp:4.5.0'
     androidTestImplementation 'com.google.mockwebserver:mockwebserver:20130706'
     androidTestImplementation 'org.powermock:powermock-module-junit4:2.0.7'

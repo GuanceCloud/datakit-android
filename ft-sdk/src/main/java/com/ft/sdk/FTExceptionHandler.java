@@ -221,7 +221,7 @@ public class FTExceptionHandler implements Thread.UncaughtExceptionHandler {
                 if (list != null) {
                     for (File item : list) {
 
-                        if (item.getName().startsWith(EXCEPTION_FILE_PREFIX_TOMBSTONE)) {
+                        if (isFinishedNativeDump(item)) {
                             try {
                                 uploadNativeCrash(item, readNativeAppState(item), true, callBack);
                                 Utils.deleteFile(item.getAbsolutePath());
@@ -233,6 +233,15 @@ public class FTExceptionHandler implements Thread.UncaughtExceptionHandler {
                 }
             }
         });
+    }
+
+    static boolean isFinishedNativeDump(File item) {
+        String name = item.getName();
+        if (!item.isFile() || !name.startsWith(EXCEPTION_FILE_PREFIX_TOMBSTONE)) return false;
+        // The ANR recorder owns its trace until it renames it. Older completed reports
+        // used several extensions, so retain the consumer's existing native/ANR name match.
+        return !name.endsWith(".trace.log") && !name.endsWith(".trace.xcrash")
+                && (name.contains(NATIVE_FILE_NAME) || name.contains(ANR_FILE_NAME));
     }
 
     static AppState readNativeAppState(File file) throws IOException {

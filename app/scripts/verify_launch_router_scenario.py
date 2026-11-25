@@ -26,6 +26,8 @@ def main():
                             help="Check the older SDK behavior that combined visibility across processes")
     parser.add_argument("--verify-upload", action="store_true",
                         help="Check actual launch fields and a successful upload from this process")
+    parser.add_argument("--legacy-log-path", action="store_true",
+                        help="Read files/LogInner.log when validating an SDK built before the debug log migration")
     parser.add_argument("--expected", choices=("foreground", "background", "foreground_and_background"))
     parser.add_argument("--output", type=Path, required=True, help="Output prefix for .log/.json")
     args = parser.parse_args()
@@ -171,8 +173,9 @@ def main():
         if args.verify_upload:
             # Filter on the device before exporting: never copy the full private log, user
             # metadata or intake URLs. Duplicate log entries are deduplicated by Action ID.
+            log_path = "files/LogInner.log" if args.legacy_log_path else "cache/ft_sdk/logs/LogInner.log"
             field_command = (
-                "run-as com.ft sh -c 'grep \"action_type=launch_cold\" files/LogInner.log"
+                f"run-as com.ft sh -c 'grep \"action_type=launch_cold\" {log_path}"
                 " | tail -n 12 | grep -Eo \"app_launch_type=\\\"[^\\\"]*\\\"|"
                 "app_state=\\\"[^\\\"]*\\\"|duration=[0-9]+|"
                 "action_id=[a-z0-9]+|[0-9]{19}$\"' || true")

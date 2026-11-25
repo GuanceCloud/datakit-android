@@ -164,10 +164,16 @@ public class FTRUMConfigManager {
                                 config.getExtraLogCatWithANR().getLogcatEventsLines());
                     }
 
-                    NativeEngineInit.init(application, filePath, enableTrackAppCrash, enableNativeTrackAppANR,
-                            crashCallback,
-                            nativeExtraLogCatSetting,
-                            anrExtraLogCatSetting);
+                    File cacheDir = application.getCacheDir();
+                    String pool = cacheDir == null ? null : new File(cacheDir, FTSdk.NATIVE_DUMP_PATH).getPath();
+                    try {
+                        NativeEngineInit.init(application, filePath, enableTrackAppCrash, enableNativeTrackAppANR,
+                                crashCallback, nativeExtraLogCatSetting, anrExtraLogCatSetting, pool);
+                    } catch (NoSuchMethodError olderNative) {
+                        // Native is optional and the host may pin a previously published version.
+                        NativeEngineInit.init(application, filePath, enableTrackAppCrash, enableNativeTrackAppANR,
+                                crashCallback, nativeExtraLogCatSetting, anrExtraLogCatSetting);
+                    }
                 } else {
                     NativeEngineInit.init(application, filePath, enableTrackAppCrash, enableNativeTrackAppANR,
                             crashCallback);
