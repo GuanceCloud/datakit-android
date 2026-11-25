@@ -44,6 +44,16 @@ public class FTNativeCrashAppStateTest {
     }
 
     @Test
+    public void stopsBeforeLogcatWhenStateSectionsAlreadyAppearedAndIgnoresNoise() throws Exception {
+        File dump = temporaryFolder.newFile("tombstone_header_then_logcat.dump");
+        try (FileWriter writer = new FileWriter(dump)) {
+            writer.write("foreground:\nno\n\nappState:\nbackground\n\n"
+                    + "logcat:\nforeground:\nyes\nappState:\nrunning\n");
+        }
+        assertEquals(AppState.BACKGROUND, FTExceptionHandler.readNativeAppState(dump));
+    }
+
+    @Test
     public void decodesNativeRecorderNamesAndForegroundFlag() {
         assertEquals(AppState.STARTUP, FTExceptionHandler.resolveNativeAppState("launch", "no"));
         assertEquals(AppState.STARTUP, FTExceptionHandler.resolveNativeAppState("start", "no"));

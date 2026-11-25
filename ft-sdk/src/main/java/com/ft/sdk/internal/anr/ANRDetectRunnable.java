@@ -135,8 +135,13 @@ public final class ANRDetectRunnable implements Runnable {
                 // A filtered background report must not end detection permanently.
                 // Wait for this probe to recover so one continuous block produces one candidate.
                 synchronized (runnable) {
-                    while (!isClose && !runnable.isCalled()) {
-                        runnable.wait();
+                    runnable.setNotifyOnRun(true);
+                    try {
+                        while (!isClose && !runnable.isCalled()) {
+                            runnable.wait();
+                        }
+                    } finally {
+                        runnable.setNotifyOnRun(false);
                     }
                     if (isClose) {
                         break;
@@ -209,11 +214,14 @@ public final class ANRDetectRunnable implements Runnable {
         }
 
         private boolean called = false;
+        private boolean notifyOnRun = false;
 
         @Override
         public synchronized void run() {
             called = true;
-            notifyAll();
+            if (notifyOnRun) {
+                notifyAll();
+            }
         }
 
         /**
@@ -221,6 +229,11 @@ public final class ANRDetectRunnable implements Runnable {
          */
         public synchronized void reset() {
             called = false;
+            notifyOnRun = false;
+        }
+
+        synchronized void setNotifyOnRun(boolean notifyOnRun) {
+            this.notifyOnRun = notifyOnRun;
         }
 
 

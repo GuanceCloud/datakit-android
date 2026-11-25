@@ -56,8 +56,10 @@ class LifeCircleTraceCallback {
      */
     private final LinkedHashMap<Context, long[]> mCreateMap = new LinkedHashMap<>();
     private final Map<Context, LaunchActivityState> launchActivities = new IdentityHashMap<>();
+    private final Map<Context, Boolean> warmCandidateActivities = new IdentityHashMap<>();
     private final Map<Activity, FirstDrawDoneListener> warmDrawListeners = new IdentityHashMap<>();
     private boolean backgroundSinceResume;
+    private boolean warmInterruptedByBackground;
     private long warmStartClockTimeNano;
     private long warmStartTimeNano;
 
@@ -100,6 +102,14 @@ class LifeCircleTraceCallback {
      * Before {@link Activity#onStart()}
      */
     public void onPreStart() {
+        onPreStart(null);
+    }
+
+    public void onPreStart(Activity activity) {
+        expireWarmStartIfNeeded();
+        if (activity != null) {
+            clearStaleWarmStartForExistingActivity(activity);
+        }
         hotResumePending = false;
         if (alreadySleep) {// Indicates returning from background
             if (mInited && FTAppStartCounter.get().hasCompletedFirstDraw()
@@ -146,16 +156,32 @@ class LifeCircleTraceCallback {
     }
 
     private void maybeStartWarm(Context context) {
+        expireWarmStartIfNeeded();
         if (!backgroundSinceResume || !FTAppStartCounter.get().hasCompletedFirstDraw()) return;
+        clearStaleWarmStartForExistingActivity(context);
         LaunchActivityState state = launchActivities.get(context);
         if (state == null || state.resumed) return;
+        warmCandidateActivities.put(context, Boolean.TRUE);
+        if (warmStartClockTimeNano == 0) {
+            warmStartClockTimeNano = state.createdNanoTime;
+            warmStartTimeNano = state.createdTime;
+            warmInterruptedByBackground = false;
+        }
+    }
+
+    private void expireWarmStartIfNeeded() {
         if (warmStartClockTimeNano > 0
                 && System.nanoTime() - warmStartClockTimeNano > WARM_START_CANDIDATE_TIMEOUT_NS) {
             clearWarmStart();
         }
-        if (warmStartClockTimeNano == 0) {
-            warmStartClockTimeNano = state.createdNanoTime;
-            warmStartTimeNano = state.createdTime;
+    }
+
+    private void clearStaleWarmStartForExistingActivity(Context context) {
+        if (warmStartClockTimeNano == 0 || !warmInterruptedByBackground) return;
+        if (warmCandidateActivities.containsKey(context)) return;
+        LaunchActivityState state = launchActivities.get(context);
+        if (state != null && state.resumed) {
+            clearWarmStart();
         }
     }
 
@@ -238,6 +264,8 @@ class LifeCircleTraceCallback {
     }
 
     void registerFirstFrame(Activity activity) {
+        expireWarmStartIfNeeded();
+        clearStaleWarmStartForExistingActivity(activity);
         if (warmStartClockTimeNano > 0) {
             registerWarmFirstFrame(activity);
             return;
@@ -283,6 +311,8 @@ class LifeCircleTraceCallback {
     private void clearWarmStart() {
         warmStartClockTimeNano = 0;
         warmStartTimeNano = 0;
+        warmInterruptedByBackground = false;
+        warmCandidateActivities.clear();
         for (FirstDrawDoneListener listener : warmDrawListeners.values()) listener.cancel();
         warmDrawListeners.clear();
     }
@@ -297,6 +327,13 @@ class LifeCircleTraceCallback {
      */
     public void onEnterBackground() {
         backgroundSinceResume = true;
+        if (warmStartClockTimeNano > 0) {
+            if (warmCandidateActivities.isEmpty()) {
+                clearWarmStart();
+            } else {
+                warmInterruptedByBackground = true;
+            }
+        }
         if (FTSdk.checkInstallState()) {
             handler.removeMessages(MSG_CHECK_SLEEP_STATUS);
             // Execute after sleeping for a while to distinguish short-term wake-up behaviors
@@ -315,6 +352,10 @@ class LifeCircleTraceCallback {
         }
         mCreateMap.remove(context);
         launchActivities.remove(context);
+        warmCandidateActivities.remove(context);
+        if (warmStartClockTimeNano > 0 && warmInterruptedByBackground && warmCandidateActivities.isEmpty()) {
+            clearWarmStart();
+        }
     }
 
     /**

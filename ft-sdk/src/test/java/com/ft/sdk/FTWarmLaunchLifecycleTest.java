@@ -258,4 +258,69 @@ public class FTWarmLaunchLifecycleTest {
         draw(page);
         assertEquals(Arrays.asList(ActionSourceType.LAUNCH_COLD), actions);
     }
+
+    @Test public void destroyedUndrawnRouterFollowedByBackgroundDoesNotPolluteLaterHotReturn() {
+        Activity existing = create();
+        resume(existing);
+        background(true);
+
+        Activity router = create();
+        life.onPostDestroy(router);
+        background(true);
+
+        life.onPreStart(existing);
+        life.onPreResume(existing);
+        life.onPostResume(existing);
+        draw(existing);
+        assertEquals(Arrays.asList(ActionSourceType.LAUNCH_HOT), actions);
+    }
+
+    @Test public void backgroundInterruptedWarmCandidateDoesNotHijackExistingActivityHotReturn() {
+        Activity existing = create();
+        resume(existing);
+        background(true);
+
+        Activity pendingNew = create();
+        life.onPreStart(pendingNew);
+        life.onPreResume(pendingNew);
+        life.cancelFirstFrame(pendingNew);
+        background(true);
+
+        life.onPreStart(existing);
+        life.onPreResume(existing);
+        life.onPostResume(existing);
+        draw(existing);
+        assertEquals(Arrays.asList(ActionSourceType.LAUNCH_HOT), actions);
+    }
+
+    @Test public void expiredWarmCandidateExpiresEvenWhenReturningToAlreadyResumedActivity() {
+        Activity existing = create();
+        resume(existing);
+        background(true);
+
+        create();
+        Whitebox.setInternalState(life, "warmStartClockTimeNano",
+                System.nanoTime() - TimeUnit.SECONDS.toNanos(61));
+
+        life.onPreStart(existing);
+        life.onPreResume(existing);
+        life.onPostResume(existing);
+        draw(existing);
+        assertEquals(Arrays.asList(ActionSourceType.LAUNCH_HOT), actions);
+    }
+
+    @Test public void undrawnRouterOpeningExistingActivityWithoutBackgroundRemainsWarm() {
+        Activity existing = create();
+        resume(existing);
+        background(true);
+
+        Activity router = create();
+        life.onPostDestroy(router);
+
+        life.onPreStart(existing);
+        life.onPreResume(existing);
+        life.onPostResume(existing);
+        draw(existing);
+        assertEquals(Arrays.asList(ActionSourceType.LAUNCH_WARM), actions);
+    }
 }

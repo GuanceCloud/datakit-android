@@ -94,6 +94,41 @@ public class FTAppStateMonitorTest {
         assertEquals(AppState.BACKGROUND, FTActivityManager.get().getAppState());
     }
 
+    @Test public void visiblePausedStateStopsBackgroundPollingAfterBoundedRetries() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        monitor.onStarted(activity);
+        monitor.onResumed(activity);
+        setMainImportance(ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE);
+        monitor.onPaused(activity);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.SECONDS);
+        assertTrue(monitor.isForeground());
+        int attemptsAfterOneMinute = Whitebox.getInternalState(monitor, "checkAttempts");
+        assertEquals(8, attemptsAfterOneMinute);
+
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.MINUTES);
+        assertEquals(attemptsAfterOneMinute, (int) Whitebox.getInternalState(monitor, "checkAttempts"));
+    }
+
+    @Test public void higherTrimMemoryLevelAlsoMarksPausedUiHidden() {
+        Activity activity = Robolectric.buildActivity(Activity.class).create().get();
+        monitor.onStarted(activity);
+        monitor.onResumed(activity);
+        monitor.onPaused(activity);
+        monitor.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND);
+        assertFalse(monitor.isForeground());
+        assertEquals(AppState.BACKGROUND, FTActivityManager.get().getAppState());
+    }
+
+    private void setMainImportance(int mainImportance) {
+        ActivityManager.RunningAppProcessInfo main = new ActivityManager.RunningAppProcessInfo();
+        main.pid = Process.myPid();
+        main.uid = Process.myUid();
+        main.importance = mainImportance;
+        Shadows.shadowOf((ActivityManager) application.getSystemService(Context.ACTIVITY_SERVICE))
+                .setProcesses(java.util.Collections.singletonList(main));
+    }
+
     private void processes(int siblingImportance) {
         ActivityManager.RunningAppProcessInfo main = new ActivityManager.RunningAppProcessInfo();
         main.pid = Process.myPid(); main.uid = Process.myUid();

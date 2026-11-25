@@ -152,6 +152,7 @@ public class FTFragmentLifecycleHelper implements FragmentLifecycleCallBack {
 
     synchronized void release() {
         released = true;
+        fragmentPreAttachedTimeMap.clear();
         for (Activity activity : new ArrayList<>(registeredActivities)) {
             unregister(activity);
         }

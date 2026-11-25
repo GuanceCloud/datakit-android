@@ -18,6 +18,8 @@ import java.util.WeakHashMap;
 /** Visibility of this process for launch actions, RUM history and collection policy. */
 final class FTAppStateMonitor implements ComponentCallbacks2 {
     private static final long CHECK_DELAY_MS = 250;
+    private static final long MAX_CHECK_DELAY_MS = 4000;
+    private static final int MAX_BACKGROUND_CHECKS = 8;
     private static final class Holder {
         static final FTAppStateMonitor INSTANCE = new FTAppStateMonitor();
     }
@@ -29,6 +31,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
     private boolean observedActivity;
     private boolean localUiStopped;
     private long checkDelay = CHECK_DELAY_MS;
+    private int checkAttempts;
     private final Runnable check = this::checkBackground;
     private volatile String visibility = AppStateHistory.UNKNOWN;
     private Runnable backgroundListener;
@@ -73,6 +76,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
 
     void onApplicationReady() {
         if (!observedActivity && launchCounter.isWaitingForFirstActivity()) {
+            resetBackgroundCheck();
             checkBackground();
         }
     }
@@ -81,7 +85,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         if (!launchCounter.isLaunchStatePending()) return;
         observedActivity = true;
         handler.removeCallbacks(check);
-        checkDelay = CHECK_DELAY_MS;
+        resetBackgroundCheck();
     }
 
     private void observe(Activity activity) {
@@ -109,12 +113,13 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         localUiStopped = false;
         foreground();
         handler.removeCallbacks(check);
-        checkDelay = CHECK_DELAY_MS;
+        resetBackgroundCheck();
     }
 
     void onPaused(Activity activity) {
         observe(activity);
         resumed.remove(activity);
+        resetBackgroundCheck();
         scheduleCheck();
     }
 
@@ -126,6 +131,7 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
             localUiStopped = true;
             checkBackground();
         } else {
+            resetBackgroundCheck();
             scheduleCheck();
         }
     }
@@ -136,13 +142,20 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         resumed.remove(activity);
         // onCreate -> finish -> onDestroy has no Stop. Confirm the process state after
         // the router's queued navigation, rather than inventing a background on Destroy.
+        resetBackgroundCheck();
         scheduleCheck();
+    }
+
+    private void resetBackgroundCheck() {
+        checkDelay = CHECK_DELAY_MS;
+        checkAttempts = 0;
     }
 
     private void scheduleCheck() {
         handler.removeCallbacks(check);
         if (application != null && resumed.isEmpty()
-                && !AppStateHistory.BACKGROUND.equals(visibility)) {
+                && !AppStateHistory.BACKGROUND.equals(visibility)
+                && checkAttempts < MAX_BACKGROUND_CHECKS) {
             handler.postDelayed(check, checkDelay);
         }
     }
@@ -177,12 +190,13 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         } catch (RuntimeException ignored) {
             // An unavailable process snapshot is not evidence of a background interval.
         }
-        checkDelay = Math.min(1000, checkDelay * 2);
+        checkAttempts++;
+        checkDelay = Math.min(MAX_CHECK_DELAY_MS, checkDelay * 2);
         scheduleCheck();
     }
 
     @Override public void onTrimMemory(int level) {
-        if (level == TRIM_MEMORY_UI_HIDDEN && observedActivity && resumed.isEmpty()) {
+        if (level >= TRIM_MEMORY_UI_HIDDEN && observedActivity && resumed.isEmpty()) {
             localUiStopped = true;
             checkBackground();
         }
@@ -198,7 +212,8 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
         observedActivity = false;
         visibility = AppStateHistory.UNKNOWN;
         localUiStopped = false;
-        checkDelay = CHECK_DELAY_MS;
+        backgroundListener = null;
+        resetBackgroundCheck();
         if (application != null) {
             application.unregisterComponentCallbacks(this);
             application = null;

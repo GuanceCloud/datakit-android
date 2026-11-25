@@ -250,11 +250,22 @@ public class FTExceptionHandler implements Thread.UncaughtExceptionHandler {
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             String line;
             while ((line = reader.readLine()) != null) {
+                String trimmed = line.trim();
+                // If state sections already appeared before logcat, stop before scanning logcat.
+                if ("logcat:".equals(trimmed) && (state != null || foreground != null)) {
+                    break;
+                }
                 // Stack/logcat text may also mention these names; require a section header.
-                if ((DUMP_FILE_KEY_APP_STATE + ":").equals(line.trim())) {
+                if ((DUMP_FILE_KEY_APP_STATE + ":").equals(trimmed)) {
                     state = reader.readLine();
-                } else if ("foreground:".equals(line.trim())) {
-                    foreground = reader.readLine();
+                } else if ("foreground:".equals(trimmed)) {
+                    String candidate = reader.readLine();
+                    if (candidate != null) {
+                        String normalized = candidate.trim();
+                        if ("yes".equals(normalized) || "no".equals(normalized) || foreground == null) {
+                            foreground = candidate;
+                        }
+                    }
                 }
             }
         }

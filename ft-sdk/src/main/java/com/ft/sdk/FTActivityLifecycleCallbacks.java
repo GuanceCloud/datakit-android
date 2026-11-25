@@ -82,7 +82,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
      */
     @Override
     public void onActivityPreStarted(@NonNull Activity activity) {
-        mAppRestartCallback.onPreStart();
+        mAppRestartCallback.onPreStart(activity);
 
     }
 
@@ -95,7 +95,7 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     public void onActivityStarted(@NonNull Activity activity) {
         FTAppStartCounter.get().appStateMonitor.onStarted(activity);
         if (Build.VERSION.SDK_INT < 29) {
-            mAppRestartCallback.onPreStart();
+            mAppRestartCallback.onPreStart(activity);
         }
         activityCount = FTAppStartCounter.get().appStateMonitor.startedCount();
         mFragmentLifecycleHelper.register(activity);

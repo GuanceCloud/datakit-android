@@ -922,7 +922,7 @@ public class FTDBManager extends DBManager implements FTDataStore, HistoricalRum
             extras.putInt("limit", limit);
             Bundle result = contentProvider.call(FTContentProvider.getUriSyncDataFlat(),
                     FTContentProvider.METHOD_DELETE_OLDEST, null, extras);
-            if (result.getBoolean("success")) {
+            if (result != null && result.getBoolean("success")) {
                 DiagnosticsBridge.record("storage_remove", list != null && list.length == 1 ? list[0].getValue() : "other", -1, -1, "capacity_cleanup_count_unavailable");
 
                 if (FTDBCachePolicy.get().isLimitWithCacheSize()

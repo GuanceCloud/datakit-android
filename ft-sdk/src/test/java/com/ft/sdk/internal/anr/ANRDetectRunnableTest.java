@@ -268,6 +268,33 @@ public class ANRDetectRunnableTest {
         Assert.assertEquals(0, reports.get());
     }
 
+    @Test
+    public void healthyCallbackDoesNotNotifyWaiterOutsideRecoveryWait() throws Exception {
+        ANRDetectRunnable.CallbackRunnable callback = new ANRDetectRunnable.CallbackRunnable();
+        CountDownLatch enteredWait = new CountDownLatch(1);
+        CountDownLatch wokeEarly = new CountDownLatch(1);
+        Thread waiter = new Thread(() -> {
+            synchronized (callback) {
+                enteredWait.countDown();
+                try {
+                    long start = System.nanoTime();
+                    callback.wait(150L);
+                    if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 100L) {
+                        wokeEarly.countDown();
+                    }
+                } catch (InterruptedException ignored) {
+                }
+            }
+        });
+        waiter.start();
+        Assert.assertTrue(enteredWait.await(1, TimeUnit.SECONDS));
+        callback.run();
+        Assert.assertFalse("healthy probe should not prematurely wake monitor",
+                wokeEarly.await(80, TimeUnit.MILLISECONDS));
+        waiter.join(1_000L);
+        Assert.assertTrue(callback.isCalled());
+    }
+
     private static final class FakeMainThreadPoster implements ANRDetectRunnable.MainThreadPoster {
         private final BlockingQueue<Runnable> callbacks;
         private final Thread thread;
