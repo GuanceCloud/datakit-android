@@ -152,6 +152,18 @@ public class ProcSamplingTest {
         assertAllClosed();
     }
 
+    @Test public void getStartTimeClosesStatAfterSuccessAndParseFailure() throws IOException {
+        DeviceUtils device = DeviceUtils.get();
+        write("stat", "123 (test) R 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19\n");
+        assertEquals(17L, device.getStartTime());
+        assertAllClosed();
+
+        write("stat", "incomplete\n");
+        assertEquals(-1L, device.getStartTime());
+        assertEquals(2, FixtureProcFiles.readers.size());
+        assertAllClosed();
+    }
+
     private void assertAllClosed() throws IOException {
         assertFalse("fixture must have opened at least one descriptor", FixtureProcFiles.readers.isEmpty());
         for (RandomAccessFile reader : FixtureProcFiles.readers) {

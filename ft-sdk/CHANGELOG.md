@@ -1,6 +1,7 @@
 # Unreleased
 
 1. On Android 8.0 and later, CPU usage sampling now closes the output stream from `top` after each sample, including when reading fails.
+2. `DeviceUtils.getStartTime()` now closes the process stat file after each read, including when parsing fails.
 
 ---
 # agent 1.7.7-beta01
