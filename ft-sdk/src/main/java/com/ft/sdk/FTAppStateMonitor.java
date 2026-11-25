@@ -11,7 +11,9 @@ import android.os.Looper;
 import com.ft.sdk.garble.utils.Constants;
 import com.ft.sdk.garble.utils.LogUtils;
 
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -42,7 +44,43 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
     void setBackgroundListener(Runnable listener) { backgroundListener = listener; }
     boolean isForeground() { return AppStateHistory.FOREGROUND.equals(visibility); }
     int startedCount() { return started.size(); }
+    List<Activity> snapshotStarted() { return new ArrayList<>(started); }
+    List<Activity> snapshotResumed() { return new ArrayList<>(resumed); }
+    boolean isStarted(Activity activity) { return activity != null && started.contains(activity); }
+    boolean isResumed(Activity activity) { return activity != null && resumed.contains(activity); }
     void onBackgroundOrigin() { background(); }
+
+    void restoreForeground(List<Activity> startedActivities, List<Activity> resumedActivities) {
+        if ((startedActivities == null || startedActivities.isEmpty())
+                && (resumedActivities == null || resumedActivities.isEmpty())) {
+            return;
+        }
+        if (startedActivities != null) {
+            for (Activity activity : startedActivities) {
+                if (activity != null) {
+                    observe(activity);
+                    started.add(activity);
+                }
+            }
+        }
+        if (resumedActivities != null) {
+            for (Activity activity : resumedActivities) {
+                if (activity != null) {
+                    observe(activity);
+                    started.add(activity);
+                    resumed.add(activity);
+                }
+            }
+        }
+        if (!started.isEmpty()) {
+            localUiStopped = false;
+            foreground();
+            if (!resumed.isEmpty()) {
+                handler.removeCallbacks(check);
+                resetBackgroundCheck();
+            }
+        }
+    }
 
     private void foreground() {
         if (AppStateHistory.FOREGROUND.equals(visibility)) return;

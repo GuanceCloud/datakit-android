@@ -98,6 +98,37 @@ class LifeCircleTraceCallback {
         hotResumePending = false;
     }
 
+    void onForegroundRestored(java.util.List<Activity> startedActivities,
+                              java.util.List<Activity> resumedActivities) {
+        long now = System.nanoTime();
+        long time = Utils.getCurrentNanoTime();
+        if (startedActivities != null) {
+            for (Activity activity : startedActivities) {
+                if (activity != null && !launchActivities.containsKey(activity)) {
+                    LaunchActivityState state = new LaunchActivityState(now, time);
+                    state.resumed = true;
+                    launchActivities.put(activity, state);
+                }
+            }
+        }
+        if (resumedActivities != null) {
+            for (Activity activity : resumedActivities) {
+                if (activity != null) {
+                    LaunchActivityState state = launchActivities.get(activity);
+                    if (state == null) {
+                        state = new LaunchActivityState(now, time);
+                        launchActivities.put(activity, state);
+                    }
+                    state.resumed = true;
+                }
+            }
+        }
+        mInited = true;
+        alreadySleep = false;
+        backgroundSinceResume = false;
+        hotResumePending = false;
+    }
+
     /**
      * Before {@link Activity#onStart()}
      */

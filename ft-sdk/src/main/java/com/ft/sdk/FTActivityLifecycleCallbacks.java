@@ -48,14 +48,60 @@ public class FTActivityLifecycleCallbacks implements Application.ActivityLifecyc
     private final Map<Activity, Runnable> legacyResumes = new IdentityHashMap<>();
 
     private final FTFragmentLifecycleHelper mFragmentLifecycleHelper = new FTFragmentLifecycleHelper();
+    private volatile boolean released;
 
     void release() {
+        released = true;
         mFragmentLifecycleHelper.release();
         mDispatcherReceiver.release();
         for (Activity activity : new java.util.ArrayList<>(legacyResumes.keySet())) {
             cancelLegacyResume(activity);
         }
         mAppRestartCallback.release();
+    }
+
+    void restoreForegroundActivities(java.util.List<Activity> startedActivities,
+                                     java.util.List<Activity> resumedActivities) {
+        if (released) return;
+        FTAppStateMonitor monitor = FTAppStartCounter.get().appStateMonitor;
+        monitor.restoreForeground(startedActivities, resumedActivities);
+        activityCount = monitor.startedCount();
+        mAppRestartCallback.onForegroundRestored(startedActivities, resumedActivities);
+        if (resumedActivities != null && !resumedActivities.isEmpty()) {
+            FTActivityManager.get().setCurrentActivity(resumedActivities.get(resumedActivities.size() - 1));
+        }
+        attachActiveActivitiesForRum();
+    }
+
+    void attachActiveActivitiesForRum() {
+        if (released) return;
+        FTRUMConfigManager manager = FTRUMConfigManager.get();
+        if (!manager.isRumEnable()) return;
+        Runnable attach = () -> {
+            if (released) return;
+            FTRUMConfigManager currentManager = FTRUMConfigManager.get();
+            if (!currentManager.isRumEnable()) return;
+            FTAppStateMonitor monitor = FTAppStartCounter.get().appStateMonitor;
+            if (currentManager.getConfig().isEnableTraceUserViewInFragment()) {
+                for (Activity activity : monitor.snapshotStarted()) {
+                    if (monitor.isStarted(activity) && !activity.isFinishing() && !activity.isDestroyed()) {
+                        mFragmentLifecycleHelper.register(activity);
+                    }
+                }
+            }
+            if (currentManager.getConfig().isEnableTraceUserAction()) {
+                for (Activity activity : monitor.snapshotResumed()) {
+                    if (monitor.isResumed(activity) && !activity.isFinishing() && !activity.isDestroyed()) {
+                        mDispatcherReceiver.startTrack(activity.getWindow());
+                    }
+                }
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            attach.run();
+        } else {
+            legacyHandler.post(attach);
+        }
     }
 
     /**

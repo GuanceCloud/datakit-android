@@ -49,8 +49,15 @@ public class FTAutoTrack {
     private static Application lifecycleApplication;
     private static FTActivityLifecycleCallbacks lifecycleCallbacks;
     private static boolean lifecycleStopped;
+    private static java.util.List<java.lang.ref.WeakReference<Activity>> stoppedStartedActivities;
+    private static java.util.List<java.lang.ref.WeakReference<Activity>> stoppedResumedActivities;
 
     static synchronized void stopLifecycle() {
+        if (lifecycleCallbacksRegistered) {
+            FTAppStateMonitor monitor = FTAppStartCounter.get().appStateMonitor;
+            stoppedStartedActivities = toWeakReferences(monitor.snapshotStarted());
+            stoppedResumedActivities = toWeakReferences(monitor.snapshotResumed());
+        }
         if (lifecycleApplication != null && lifecycleCallbacks != null) {
             lifecycleApplication.unregisterActivityLifecycleCallbacks(lifecycleCallbacks);
             lifecycleCallbacks.release();
@@ -63,7 +70,63 @@ public class FTAutoTrack {
     }
 
     static synchronized void restartLifecycleIfStopped() {
-        if (lifecycleStopped) startApp(getApplication());
+        if (!lifecycleStopped) return;
+        java.util.List<Activity> started = collectForegroundActivities(stoppedStartedActivities);
+        java.util.List<Activity> resumed = collectForegroundActivities(stoppedResumedActivities);
+        stoppedStartedActivities = null;
+        stoppedResumedActivities = null;
+        startApp(getApplication());
+        if (lifecycleCallbacks != null && (!started.isEmpty() || !resumed.isEmpty())) {
+            lifecycleCallbacks.restoreForegroundActivities(started, resumed);
+        }
+    }
+
+    static synchronized void syncActiveActivitiesForRum() {
+        if (lifecycleCallbacks != null) {
+            lifecycleCallbacks.attachActiveActivitiesForRum();
+        }
+    }
+
+    private static java.util.List<java.lang.ref.WeakReference<Activity>> toWeakReferences(
+            java.util.List<Activity> activities) {
+        if (activities == null || activities.isEmpty()) return null;
+        java.util.List<java.lang.ref.WeakReference<Activity>> refs = new java.util.ArrayList<>(activities.size());
+        for (Activity activity : activities) {
+            if (activity != null) refs.add(new java.lang.ref.WeakReference<>(activity));
+        }
+        return refs;
+    }
+
+    private static java.util.List<Activity> collectForegroundActivities(
+            java.util.List<java.lang.ref.WeakReference<Activity>> refs) {
+        java.util.List<Activity> result = new java.util.ArrayList<>();
+        if (refs == null || refs.isEmpty()) return result;
+        for (java.lang.ref.WeakReference<Activity> ref : refs) {
+            Activity activity = ref == null ? null : ref.get();
+            if (isActivityStillForeground(activity)) {
+                result.add(activity);
+            }
+        }
+        return result;
+    }
+
+    private static boolean isActivityStillForeground(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return false;
+        }
+        try {
+            android.app.ActivityManager.RunningAppProcessInfo processInfo =
+                    new android.app.ActivityManager.RunningAppProcessInfo();
+            android.app.ActivityManager.getMyMemoryState(processInfo);
+            if (processInfo.importance > android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
+                return false;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to window visibility when the process snapshot is unavailable.
+        }
+        android.view.Window window = activity.getWindow();
+        View decor = window == null ? null : window.peekDecorView();
+        return decor == null || decor.getVisibility() == View.VISIBLE;
     }
 
 

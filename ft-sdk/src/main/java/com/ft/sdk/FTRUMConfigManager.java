@@ -85,6 +85,7 @@ public class FTRUMConfigManager {
             FTRUMInnerManager.get().closePreviousProcessRumData();
         }
         FTUIBlockManager.get().start(config);
+        FTAutoTrack.syncActiveActivitiesForRum();
         if (config.isRumEnable() && config.isEnableTraceUserAction()) {
             //Handle flutter reactNative application lifecycle starting earlier than condition setting
             FTAppStartCounter.get().checkToReUpload();
