@@ -1,15 +1,15 @@
-# Unreleased
-
-1. Default SDK debug logs and their rotations now use `cacheDir/ft_sdk/logs/`. Existing logs and explicitly configured output paths remain available at their original locations.
-2. With a compatible Native library, reusable crash-report reserves use `cacheDir/ftCrashDmp/`. New and previously generated reports share the original durable directory for reporting across upgrades and rollbacks.
-
 # agent 1.7.7-beta01
 
 1. Launch Actions, RUM foreground/background state and automatic LongTask and watchdog ANR filters now use the current process's lifecycle. A visible Activity in another process no longer keeps this process in the foreground. Removed the cross-process visibility broadcast and its manifest permission.
-2. Shutting down the SDK while an Activity is in the foreground now detaches Fragment and Window tracking callbacks. Reinstalling the SDK on the same Activity no longer duplicates Fragment Views or key-event handler calls.
+2. Shutting down the SDK while an Activity is in the foreground now detaches Fragment and Window tracking callbacks. Reinstalling on the same Activity restores its foreground state and reattaches enabled tracking callbacks without duplicating Fragment Views or key-event handler calls.
 3. `appendGlobalContext(HashMap)` and `appendRUMGlobalContext(HashMap)` now skip the entire batch when copying the input detects a concurrent modification. The SDK and Session Replay retain previously accepted fields. Successful calls write back only values changed by `DataModifier`.
 4. Restricted the internal SQLite provider to SDK database operations and bound parameters for RUM updates and cache cleanup. Direct calls to the private provider with custom SQL are rejected.
 5. CPU and memory sampling now close their proc files after each read, including when a legacy Android CPU sample can open only the first of its two files.
+6. Default SDK debug logs and their rotations now use `cacheDir/ft_sdk/logs/`. Existing logs and explicitly configured output paths remain available at their original locations.
+7. With a compatible Native library, reusable crash-report reserves use `cacheDir/ftCrashDmp/`. New and previously generated reports share the original durable directory for reporting across upgrades and rollbacks.
+8. Pending warm starts expire after 60 seconds. Returning to an existing Activity after an interrupted warm start now preserves hot-start detection.
+9. The SDK checks process visibility less frequently while waiting for the first Activity and limits repeated checks after an Activity has been observed.
+10. The ANR watchdog avoids unnecessary wakeups during normal main-thread probes. Native crash recovery preserves recorded foreground state when logcat contains similar text.
 
 ---
 # agent 1.7.7-alpha02
