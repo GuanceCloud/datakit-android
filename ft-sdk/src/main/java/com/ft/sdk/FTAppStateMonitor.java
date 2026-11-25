@@ -19,6 +19,7 @@ import java.util.WeakHashMap;
 final class FTAppStateMonitor implements ComponentCallbacks2 {
     private static final long CHECK_DELAY_MS = 250;
     private static final long MAX_CHECK_DELAY_MS = 4000;
+    private static final long PRE_ACTIVITY_MAX_CHECK_DELAY_MS = 10000;
     private static final int MAX_BACKGROUND_CHECKS = 8;
     private static final class Holder {
         static final FTAppStateMonitor INSTANCE = new FTAppStateMonitor();
@@ -153,11 +154,16 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
 
     private void scheduleCheck() {
         handler.removeCallbacks(check);
-        if (application != null && resumed.isEmpty()
-                && !AppStateHistory.BACKGROUND.equals(visibility)
-                && checkAttempts < MAX_BACKGROUND_CHECKS) {
-            handler.postDelayed(check, checkDelay);
+        if (application == null || !resumed.isEmpty()
+                || AppStateHistory.BACKGROUND.equals(visibility)) {
+            return;
         }
+        if (observedActivity) {
+            if (checkAttempts >= MAX_BACKGROUND_CHECKS) return;
+        } else if (launchCounter == null || !launchCounter.isWaitingForFirstActivity()) {
+            return;
+        }
+        handler.postDelayed(check, checkDelay);
     }
 
     private void checkBackground() {
@@ -191,7 +197,8 @@ final class FTAppStateMonitor implements ComponentCallbacks2 {
             // An unavailable process snapshot is not evidence of a background interval.
         }
         checkAttempts++;
-        checkDelay = Math.min(MAX_CHECK_DELAY_MS, checkDelay * 2);
+        long maxDelay = observedActivity ? MAX_CHECK_DELAY_MS : PRE_ACTIVITY_MAX_CHECK_DELAY_MS;
+        checkDelay = Math.min(maxDelay, checkDelay * 2);
         scheduleCheck();
     }
 

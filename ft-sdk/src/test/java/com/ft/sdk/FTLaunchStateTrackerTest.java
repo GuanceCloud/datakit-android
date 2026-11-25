@@ -141,6 +141,26 @@ public class FTLaunchStateTrackerTest {
     }
 
     @Test
+    public void lateBackgroundDemotionBeforeFirstActivityStillRecordsBackground() {
+        startOrigin(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND);
+        counter.appOnCreateCompleted(System.nanoTime());
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(30, TimeUnit.SECONDS);
+        assertEquals(Constants.APP_LAUNCH_TYPE_FOREGROUND, counter.getColdStartLaunchType());
+
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(15, TimeUnit.SECONDS);
+        assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND, counter.getColdStartLaunchType());
+        assertEquals(com.ft.sdk.garble.bean.AppState.BACKGROUND, FTActivityManager.get().getAppState());
+
+        processes(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND,
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE);
+        ActivityController<Activity> page = page(Activity.class);
+        finishDraw(page.get());
+        assertEquals(Constants.APP_LAUNCH_TYPE_BACKGROUND, counter.getColdStartLaunchType());
+    }
+
+    @Test
     public void backgroundOriginRemainsBackgroundAfterForegroundAndBackground() {
         startOrigin(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE);
         counter.appOnCreateCompleted(System.nanoTime());
