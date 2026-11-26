@@ -1,4 +1,4 @@
-# Unreleased
+# native 1.1.5-beta02
 
 1. Fixed native crash stack unwinding across supported ABIs by reading the address width declared in DWARF frame tables and applying inherited unwind rules to frames with no instructions of their own.
 2. Fixed truncated arm64 backtraces in functions that use signed return addresses.
