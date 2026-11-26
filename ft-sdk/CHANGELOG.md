@@ -1,4 +1,4 @@
-# Unreleased
+# agent 1.7.7-beta03
 
 1. Manual `addAction` records the foreground/background state at the time of the call, including when a duration is supplied.
 2. Manual `addError(log, message, errorType)` records the current process state at the time of the call. Overloads with an explicit `AppState` use the supplied value.
